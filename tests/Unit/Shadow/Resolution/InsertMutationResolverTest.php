@@ -11,6 +11,7 @@ use Tests\Fake\AnalyzedSql;
 use Tests\Fake\Projections;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Shadow\Resolution\InsertMutationResolver;
+use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\UpsertMutation;
 
@@ -64,5 +65,20 @@ final class InsertMutationResolverTest extends TestCase
 
         self::assertSame([['id']], array_values($keys?->keys() ?? []));
         self::assertNull($predicate);
+    }
+
+    public function testResolveInsertChecksEveryRowAConflictTargetDoesNotIgnore(): void
+    {
+        $sql = "INSERT INTO users VALUES (1, 'a') ON CONFLICT (id) DO NOTHING";
+        $statement = AnalyzedSql::onUsers($sql);
+        $insert = $statement->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+        $definition = AnalyzedSql::users()->get('users');
+        self::assertNotNull($definition);
+
+        self::assertEquals(
+            new InsertMutation('users', $definition->primaryKeys, true, $definition, $sql, true, new CandidateKeySet(['PRIMARY' => ['id']])),
+            (new InsertMutationResolver(AnalyzedSql::users()))->resolveInsert($statement, $insert, $sql),
+        );
     }
 }

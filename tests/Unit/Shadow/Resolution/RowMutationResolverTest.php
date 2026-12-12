@@ -28,7 +28,7 @@ final class RowMutationResolverTest extends TestCase
 
         $mutation = (new RowMutationResolver(AnalyzedSql::users(), new ShadowStore()))->resolveUpdate($update->targets[0], 'UPDATE users SET name = 1');
 
-        self::assertInstanceOf(UpdateMutation::class, $mutation);
+        self::assertEquals(new UpdateMutation('users', AnalyzedSql::users()->get('users')->primaryKeys ?? [], AnalyzedSql::users()->get('users'), 'UPDATE users SET name = 1', true), $mutation);
         self::assertSame('users', $mutation->tableName());
     }
 

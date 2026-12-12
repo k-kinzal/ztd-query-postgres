@@ -842,6 +842,24 @@ PostgreSQL schema is reflected via `information_schema` queries:
 
 ---
 
+### Constraint Checks
+
+The database only runs the SELECT a write is turned into, so ZTD checks the rows that SELECT produces against the constraints the table declares before it keeps them.
+
+| Statement | Checks | Refusal |
+|-----------|--------|---------|
+| `INSERT` | NOT NULL, primary key and every UNIQUE constraint | `NotNullViolationException`, `DuplicateKeyException` |
+| `UPDATE` | NOT NULL, primary key and every UNIQUE constraint, row by row | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT DO NOTHING` | A row conflicting on the target is skipped; NOT NULL and every other key still apply | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT DO UPDATE` | A row that conflicts on nothing the target names is inserted and checked like an `INSERT`; the updated row must not repeat any key another row holds | `NotNullViolationException`, `DuplicateKeyException` |
+| `ON CONFLICT DO UPDATE` of a row the statement already inserted or updated | Refused as PostgreSQL refuses it (SQLSTATE 21000) | `RowAffectedTwiceException` |
+
+Deferrable constraints are checked as if they were not deferrable.
+
+An `UPDATE` is checked row by row, in the order the rows are read back, as PostgreSQL checks a constraint that is not deferrable: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.
+
+---
+
 ## Unsupported SQL Handling
 
 When an unsupported SQL statement is executed, behavior depends on configuration. Each statement pattern can be configured with a specific behavior.

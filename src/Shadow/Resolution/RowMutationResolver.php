@@ -31,13 +31,15 @@ final class RowMutationResolver
     }
 
     /**
-     * Resolves an `UPDATE` of a table.
+     * Resolves an `UPDATE` of a table, checking every row against the constraints the table declares as it is
+     * written, as PostgreSQL checks a constraint that is not deferrable.
      */
     public function resolveUpdate(TableReference $target, string $sql): ShadowMutation
     {
         $storage = (new MutationTarget($this->registry, $this->shadowStore))->storage($target->name->name, $sql);
+        $definition = $this->registry->get($target->name->name);
 
-        return new UpdateMutation($storage, $this->registry->get($target->name->name)->primaryKeys ?? []);
+        return new UpdateMutation($storage, $definition->primaryKeys ?? [], $definition, $sql, true);
     }
 
     /**

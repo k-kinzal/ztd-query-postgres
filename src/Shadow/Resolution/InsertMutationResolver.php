@@ -24,7 +24,8 @@ use ZtdQuery\Shadow\Mutation\UpsertMutation;
  *
  * The conflict target picks the candidate keys a conflict is looked for on: the key with exactly the
  * listed columns, a partial unique index with them (whose predicate then limits the rows that conflict),
- * or the named constraint. Without a target, every candidate key counts.
+ * or the named constraint. Without a target, every candidate key counts. Every row is checked against every
+ * constraint the table declares, and a `DO UPDATE` may not touch a row the statement already inserted or updated.
  *
  * @visibility ZtdQuery\Platform\Postgres
  */
@@ -67,7 +68,7 @@ final class InsertMutationResolver
             $conflictPredicate = $expressions->at($predicateSpan) ?? throw new UnsupportedSqlException($sql, 'Unsupported UPSERT expression');
         }
         if ($upsert->action === UpsertAction::DoNothing || $upsert->assignments === []) {
-            return new InsertMutation($storage, $primaryKeys, true, candidateKeys: $candidateKeys, conflictPredicate: $conflictPredicate);
+            return new InsertMutation($storage, $primaryKeys, true, $definition, $sql, true, $candidateKeys, $conflictPredicate);
         }
         $databaseEvaluated = $candidateKeys !== null && $candidateKeys->keys() !== [];
         [$columns, $values, $sqlValues] = $this->assignments($upsert, $expressions, $databaseEvaluated, $sql);
@@ -87,6 +88,9 @@ final class InsertMutationResolver
             updateSqlValues: $sqlValues,
             updateSqlPredicate: $upsert->whereSpan?->slice($sql),
             conflictPredicate: $conflictPredicate,
+            tableDefinition: $definition,
+            sql: $sql,
+            touchesEachRowOnce: true,
         );
     }
 
