@@ -831,6 +831,19 @@ SELECT
   CAST('2024-01-01' AS TIMESTAMP) AS "created_at"
 ```
 
+### CHECK Constraints
+
+| Scenario | Detection | Behavior |
+|----------|-----------|----------|
+| INSERT, UPDATE, MERGE or ON CONFLICT writing a row that breaks a constraint | Database | Refused: `new row for relation "<table>" violates check constraint "<name>"` (SQLSTATE `23514`) |
+| ON CONFLICT DO NOTHING proposing a row that breaks a constraint | Database | Refused, as PostgreSQL refuses it |
+| A constraint whose condition is NULL for the row | Database | The row is kept, as PostgreSQL keeps it |
+| CREATE TABLE giving two constraints the same name | ZTD | Refused: `check constraint "<name>" already exists` |
+
+**Design Decision:** ZTD does not interpret the condition itself. After a statement is simulated, ZTD asks the database whether the rows the table now holds keep its constraints, with one query over the shadowed table. PostgreSQL evaluates the constraints in the byte order of their names and reports the first one a row breaks; ZTD asks in that order and reports the same name. A refused statement leaves the session as it was.
+
+An unnamed constraint gets the name PostgreSQL gives it: `<table>_<column>_check` when its condition names one column of the table, `<table>_check` otherwise, with a number after `check` when a constraint declared before it took the name, cut to 63 bytes as PostgreSQL cuts it. `CREATE TABLE ... (LIKE ...)` copies the constraints only with `INCLUDING CONSTRAINTS` or `INCLUDING ALL`, and a partition keeps the constraints of its parent. The constraints of a table the session did not create are read from the physical table. The `DETAIL` line PostgreSQL adds, with the failing row, is not given.
+
 ### Schema Reflection
 
 PostgreSQL schema is reflected via `information_schema` queries:
@@ -896,7 +909,7 @@ When an unsupported SQL statement is executed, behavior depends on configuration
 6. **Inheritance (ONLY)** - The `ONLY` keyword is accepted but inheritance semantics are not simulated.
 7. **Stored Procedures / Functions** - Not supported (opaque execution).
 8. **Array types** - Recognized in schema parsing but not fully handled in CAST rendering.
-9. **CHECK constraints** - Not evaluated by ZTD.
+9. **Domain constraints** - The CHECK constraints of a domain type are not evaluated.
 10. **Triggers / Rules** - Not simulated.
 11. **WHERE CURRENT OF** - Cursor-based UPDATE/DELETE is not supported.
 12. **COPY** - Bulk copy operations require file system access.

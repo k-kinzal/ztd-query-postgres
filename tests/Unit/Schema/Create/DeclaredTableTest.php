@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Schema\Create;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Schema\ReferentialAction as DeclaredAction;
 use Tests\Fake\AnalyzedSql;
@@ -13,6 +14,8 @@ use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Schema\Key\ReferentialAction;
 
 #[CoversClass(DeclaredTable::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Create\CheckConstraints::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 final class DeclaredTableTest extends TestCase
 {
     public function testDefinitionBuildsTheTableDefinition(): void
@@ -80,5 +83,16 @@ final class DeclaredTableTest extends TestCase
         self::assertTrue($table->declaresUnique($declaration, 'a'));
         self::assertFalse($table->declaresUnique($declaration, 'b'));
         self::assertFalse($table->declaresUnique($declaration, 'missing'));
+    }
+
+    public function testDefinitionReadsTheCheckConstraints(): void
+    {
+        $sql = 'CREATE TABLE stock (qty INT CHECK (qty >= 0))';
+
+        $definition = (new DeclaredTable())->definition(AnalyzedSql::declaration($sql), AnalyzedSql::statement($sql));
+
+        self::assertNotNull($definition);
+        self::assertSame('stock_qty_check', $definition->checkConstraints[0]->name ?? null);
+        self::assertSame('qty >= 0', $definition->checkConstraints[0]->expression ?? null);
     }
 }

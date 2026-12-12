@@ -4,20 +4,26 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Rewrite;
 
+use ZtdQuery\Exception\Constraint\CheckViolationException;
 use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PdoPlaceholders;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
+use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
 use ZtdQuery\Platform\Postgres\Sql\Transaction\PgSqlTransactionStatementParser;
 use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
 use ZtdQuery\Platform\SchemaParser;
+use ZtdQuery\Rewrite\CheckConstraintDialect;
+use ZtdQuery\Rewrite\FirstBrokenCheckSelect;
 use ZtdQuery\Rewrite\MultiRewritePlan;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Rewrite\SqlRewriter;
+use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
 use ZtdQuery\Shadow\ShadowStore;
@@ -35,7 +41,7 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter
+final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect
 {
     private PgSqlStatementAnalyzer $analyzer;
     private StatementRewriter $statements;
@@ -171,5 +177,41 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter
     public function emptyResultSelect(): string
     {
         return 'SELECT 1 WHERE FALSE';
+    }
+    /**
+     * Asks PostgreSQL which CHECK constraint of a table the session's rows break first.
+     *
+     * PostgreSQL evaluates the constraints of a table in the byte order of their names.
+     *
+     * {@inheritDoc}
+     */
+    public function checkQuery(string $tableName, array $checks): string
+    {
+        uksort($checks, static function (int $a, int $b) use ($checks): int {
+            $order = strcmp($checks[$a]->name ?? '', $checks[$b]->name ?? '');
+
+            return $order !== 0 ? $order : $a <=> $b;
+        });
+
+        return $this->rewrite((new FirstBrokenCheckSelect())->select((new PgSqlIdentifierQuoter())->quote($tableName), $checks))->sql();
+    }
+
+    /**
+     * Refuses a statement as PostgreSQL refuses a row breaking a CHECK constraint: SQLSTATE 23514 naming the
+     * relation and the constraint.
+     *
+     * {@inheritDoc}
+     */
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    {
+        $name = $check->name ?? $tableName . '_check';
+
+        return new CheckViolationException(
+            $sql,
+            $tableName,
+            $name,
+            sprintf('new row for relation "%s" violates check constraint "%s"', $tableName, $name),
+            '23514',
+        );
     }
 }

@@ -54,6 +54,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\BinaryStream::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\LiteralText::class)]
+#[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
+#[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
 final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void
@@ -1489,5 +1492,30 @@ final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
         $rewriter->commitRewriteState();
         $second = $rewriter->rewrite("INSERT INTO users (name) VALUES ('Bob')");
         self::assertStringContainsString('CAST(2 AS INTEGER) AS "id"', $second->sql());
+    }
+
+    public function testCheckQueryAsksAboutTheConstraintsInTheByteOrderOfTheirNames(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('t', new TableDefinition(['qty'], ['qty' => 'INTEGER'], [], [], []));
+        $store = new ShadowStore();
+        $store->set('t', [['qty' => 20]]);
+        $rewriter = new PgSqlRewriter($store, $registry, new PgSqlSchemaParser());
+
+        $query = $rewriter->checkQuery('t', [3 => new \ZtdQuery\Schema\CheckConstraint('b', 'qty > 0'), 7 => new \ZtdQuery\Schema\CheckConstraint('B', 'qty < 9')]);
+
+        self::assertStringContainsString('CASE MIN(CASE WHEN NOT (qty < 9) THEN 0 WHEN NOT (qty > 0) THEN 1 END) WHEN 0 THEN 7 WHEN 1 THEN 3 END', $query);
+    }
+
+    public function testCheckViolationRefusesTheRowWithSqlState23514(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $refusal = $rewriter->checkViolation('INSERT INTO t VALUES (-1)', 't', new \ZtdQuery\Schema\CheckConstraint('t_qty_check', 'qty > 0'), false);
+
+        self::assertInstanceOf(\ZtdQuery\Exception\Constraint\CheckViolationException::class, $refusal);
+        self::assertSame('new row for relation "t" violates check constraint "t_qty_check"', $refusal->getMessage());
+        self::assertSame('23514', $refusal->getSqlState());
+        self::assertNull($refusal->getDriverErrorCode());
     }
 }

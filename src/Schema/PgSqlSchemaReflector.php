@@ -58,7 +58,7 @@ final class PgSqlSchemaReflector implements SchemaReflector, ViewReflector
         if ($primaryKey !== []) {
             $parts[] = 'PRIMARY KEY (' . implode(', ', $primaryKey) . ')';
         }
-        $parts = array_merge($parts, $unique->sql, $foreignKeys);
+        $parts = array_merge($parts, $unique->sql, $foreignKeys, (new Reflection\Key\CheckDefinitions())->definitions($queries->checks($tableName)));
         return 'CREATE TABLE "' . $tableName . '" (' . "\n  " . implode(",\n  ", $parts) . "\n)";
     }
 

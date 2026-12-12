@@ -20,6 +20,8 @@ use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
 use ZtdQuery\Shadow\ShadowStore;
 
 #[CoversClass(TableMutationResolver::class)]
+#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
+#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Create\CheckConstraints::class)]
 final class TableMutationResolverTest extends TestCase
 {
     public function testResolveCreateTableReadsEachFormOfCreateTable(): void
@@ -38,6 +40,46 @@ final class TableMutationResolverTest extends TestCase
         $this->expectException(UnsupportedSqlException::class);
         $this->expectExceptionMessage('Table already exists');
         $create('CREATE TABLE users (id INT)');
+    }
+
+    public function testResolveCreateTableRefusesTwoChecksSharingAName(): void
+    {
+        $sql = 'CREATE TABLE t (a INT CHECK (a > 0), CONSTRAINT t_a_check CHECK (a < 9))';
+        $statement = AnalyzedSql::onUsers($sql);
+
+        $this->expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+        $this->expectExceptionMessage('check constraint "t_a_check" already exists');
+
+        (new TableMutationResolver(AnalyzedSql::users(), new PgSqlSchemaParser()))->resolveCreateTable($statement, $statement->schemaEffects()[0], $sql);
+    }
+
+    public function testResolveCreateTableLikeCopiesTheChecksOnlyWhenAskedTo(): void
+    {
+        $registry = AnalyzedSql::users();
+        $registry->register('stock', (new PgSqlSchemaParser())->parse('CREATE TABLE stock (qty INT CHECK (qty >= 0))') ?? self::fail());
+        $resolver = new TableMutationResolver($registry, new PgSqlSchemaParser());
+        $create = static function (string $sql) use ($resolver, $registry): void {
+            $statement = AnalyzedSql::against($sql, $registry);
+            $resolver->resolveCreateTable($statement, $statement->schemaEffects()[0], $sql)->apply(new ShadowStore(), []);
+        };
+
+        $create('CREATE TABLE plain (LIKE stock)');
+        $create('CREATE TABLE kept (LIKE stock INCLUDING CONSTRAINTS)');
+
+        self::assertSame([], $registry->get('plain')?->checkConstraints);
+        self::assertSame('stock_qty_check', $registry->get('kept')?->checkConstraints[0]->name);
+    }
+
+    public function testCopiesConstraintsFollowsTheLastOptionNamingThem(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        self::assertFalse($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users)')));
+        self::assertTrue($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING CONSTRAINTS)')));
+        self::assertTrue($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING ALL)')));
+        self::assertFalse($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING ALL EXCLUDING CONSTRAINTS)')));
+        self::assertTrue($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING DEFAULTS INCLUDING CONSTRAINTS EXCLUDING INDEXES)')));
+        self::assertFalse($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (id INT)')));
     }
 
     public function testResolveDropTableDropsEachTable(): void

@@ -84,6 +84,25 @@ final class TableQueries
     }
 
     /**
+     * Reads the CHECK constraints of a table: each name with its definition, as PostgreSQL prints it.
+     */
+    public function checks(string $tableName): StatementInterface|false
+    {
+        $escapedTableName = str_replace("'", "''", $tableName);
+        return $this->connection->query(
+            'SELECT constraint_record.conname AS constraint_name, '
+            . 'pg_get_constraintdef(constraint_record.oid) AS definition '
+            . 'FROM pg_catalog.pg_constraint constraint_record '
+            . 'JOIN pg_catalog.pg_class table_relation ON table_relation.oid = constraint_record.conrelid '
+            . 'JOIN pg_catalog.pg_namespace namespace ON namespace.oid = table_relation.relnamespace '
+            . 'WHERE namespace.nspname = current_schema() '
+            . "  AND table_relation.relname = '" . $escapedTableName . "' "
+            . "  AND constraint_record.contype = 'c' "
+            . 'ORDER BY constraint_record.conname'
+        );
+    }
+
+    /**
      * Fetches foreign keys metadata in its catalog order.
      */
     public function foreignKeys(string $tableName): StatementInterface|false

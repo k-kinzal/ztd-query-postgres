@@ -726,11 +726,12 @@ final class PgSqlSchemaReflectorTest extends TestCase
             return str_contains($sql, 'information_schema.columns') ? $columns : $empty;
         });
         self::assertNotNull((new PgSqlSchemaReflector($connection))->getCreateStatement("it's"));
-        self::assertCount(4, $queries);
+        self::assertCount(5, $queries);
         self::assertStringContainsString("'it''s'", $queries[0]);
         self::assertStringContainsString("'it''s'", $queries[1]);
         self::assertStringContainsString("'it''s'", $queries[2]);
         self::assertStringContainsString("'it''s'", $queries[3]);
+        self::assertStringContainsString("'it''s'", $queries[4]);
     }
     public function testVerifyColumnsQueryExact(): void
     {
@@ -1057,13 +1058,9 @@ final class PgSqlSchemaReflectorTest extends TestCase
             return match ($callCount) {
                 1 => $tableStmt,
                 2 => $colStmtA,
-                3 => $emptyStmt,
-                4 => $emptyStmt,
-                5 => $emptyStmt,
-                6 => $colStmtB,
-                7 => $emptyStmt,
-                8 => $emptyStmt,
-                9 => $emptyStmt,
+                3, 4, 5, 6 => $emptyStmt,
+                7 => $colStmtB,
+                8, 9, 10, 11 => $emptyStmt,
                 default => false,
             };
         });

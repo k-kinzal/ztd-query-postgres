@@ -42,7 +42,7 @@ final class PgSqlSchemaInitializerTest extends TestCase
         $statement6->method('fetchAll')->willReturn([['table_name' => 'users', 'partition_key' => 'RANGE (id)']]);
         $statement7 = self::createStub(\ZtdQuery\Connection\StatementInterface::class);
         $statement7->method('fetchAll')->willReturn([]);
-        $statementResults = [$statement, $statement2, $statement3, $statement4, $statement5, $statement6, $statement7];
+        $statementResults = [$statement, $statement2, $statement3, $statement4, $statement5, $statement5, $statement6, $statement7];
         $connection = self::createStub(\ZtdQuery\Connection\ConnectionInterface::class);
         $connection->method('query')->willReturnCallback(static function () use (&$statementResults): \ZtdQuery\Connection\StatementInterface|false {
             return array_shift($statementResults) ?? false;
