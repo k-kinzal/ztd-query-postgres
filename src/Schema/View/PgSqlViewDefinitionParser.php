@@ -4,41 +4,52 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Schema\View;
 
-use ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile;
-use ZtdQuery\Platform\Postgres\Sql\Relation\PgSqlSelectRelationParser;
+use SqlSemantics\StatementKind;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementText;
 use ZtdQuery\Schema\ViewDefinition;
-use ZtdQuery\Sql\SqlTokenStream;
 
 /**
- * View definition parser for PostgreSQL queries.
+ * Reads the query of a view and the tables it reads, as SQL Semantics analyzes them.
  */
 final class PgSqlViewDefinitionParser
 {
-    /**
-     * Builds a view definition from a query and the relations it references.
-     */
-    public function fromQuery(string $query): ViewDefinition
-    {
-        $query = rtrim(trim($query), ';');
+    private PgSqlStatementAnalyzer $analyzer;
 
-        return new ViewDefinition($query, (new PgSqlSelectRelationParser())->tableNames($query));
+    /**
+     * Creates a parser that reads view queries with the analyzer, or with one for the newest supported PostgreSQL release when none is given.
+     */
+    public function __construct(?PgSqlStatementAnalyzer $analyzer = null)
+    {
+        $this->analyzer = $analyzer ?? new PgSqlStatementAnalyzer();
     }
 
     /**
-     * Reads a CREATE VIEW statement and preserves its query definition.
+     * Returns the definition of a view whose query is given, without its terminator. A query SQL
+     * Semantics cannot read is kept as it is, with no table.
+     */
+    public function fromQuery(string $query): ViewDefinition
+    {
+        $statement = $this->analyzer->analyze($query);
+        if ($statement === null) {
+            return new ViewDefinition($query, []);
+        }
+        $names = [];
+        foreach ($statement->externalTableReferences() as $reference) {
+            $names[$reference->name->name] ??= $reference->name->name;
+        }
+
+        return new ViewDefinition((new StatementText($statement))->withoutTerminator(), array_values($names));
+    }
+
+    /**
+     * Returns the definition a `CREATE VIEW` declares, or null when the SQL is not one.
      */
     public function fromCreateStatement(string $sql): ?ViewDefinition
     {
-        foreach (SqlTokenStream::tokenize($sql, PgSqlLexerProfile::create())->significantTokens() as $token) {
-            if (!$token->isTopLevel() || !$token->isKeyword('AS')) {
-                continue;
-            }
-            $query = substr($sql, $token->endOffset());
-            if (trim($query) !== '') {
-                return $this->fromQuery($query);
-            }
-        }
+        $statement = $this->analyzer->analyze($sql);
+        $query = $statement?->kind() === StatementKind::CreateView ? $statement->declarations()[0]->querySpan ?? null : null;
 
-        return null;
+        return $query === null ? null : $this->fromQuery($query->slice($sql));
     }
 }

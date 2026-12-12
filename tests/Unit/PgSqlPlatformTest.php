@@ -7,118 +7,45 @@ namespace Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Tests\Fake\ItemsSession;
 use ZtdQuery\Config\ZtdConfig;
 use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Connection\StatementInterface;
 use ZtdQuery\Platform\Postgres\Connection\Copy\PgSqlCopySupport;
 use ZtdQuery\Platform\Postgres\Connection\Parameter\PgSqlPdoParameterBindingCompiler;
-use ZtdQuery\Platform\Postgres\Connection\Parameter\PgSqlPdoPlaceholderEscaper;
 use ZtdQuery\Platform\Postgres\Connection\Result\PgSqlPdoResultColumnTypeResolver;
 use ZtdQuery\Platform\Postgres\PgSqlPlatform;
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard;
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer;
 use ZtdQuery\Platform\Postgres\Schema\Partition\PgSqlPartitionReflector;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaReflector;
-use ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver;
-use ZtdQuery\Platform\Postgres\Sql\Partition\PgSqlPartitionParser;
 use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlParser;
 use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
+use ZtdQuery\Rewrite\QueryKind;
 
 #[CoversClass(PgSqlPlatform::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\PgSqlColumnTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\PgSqlForeignKeyDefinitionParser::class)]
-#[UsesClass(PgSqlParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Conflict\PgSqlConflictTarget::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PostgreSqlLexicalMasker::class)]
 #[UsesClass(PgSqlSchemaParser::class)]
-#[UsesClass(PgSqlPartitionParser::class)]
 #[UsesClass(PgSqlPartitionReflector::class)]
 #[UsesClass(PgSqlQueryGuard::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Diagnostic\PgSqlReadOnlyDiagnosticStatement::class)]
 #[UsesClass(PgSqlRewriter::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\PgSqlSelectRelationParser::class)]
-#[UsesClass(PgSqlMutationResolver::class)]
-#[UsesClass(PgSqlTransformer::class)]
 #[UsesClass(PgSqlSchemaReflector::class)]
 #[UsesClass(PgSqlCastRenderer::class)]
 #[UsesClass(PgSqlCopySupport::class)]
 #[UsesClass(PgSqlPdoParameterBindingCompiler::class)]
-#[UsesClass(PgSqlPdoPlaceholderEscaper::class)]
 #[UsesClass(PgSqlPdoResultColumnTypeResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\PgSqlValueRenderer::class)]
 #[UsesClass(PgSqlIdentifierQuoter::class)]
-#[UsesClass(SelectTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\PgSqlTableSampleParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Sampling\PgSqlTableSampleRewriter::class)]
-#[UsesClass(InsertTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertRowRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertSelectRenderer::class)]
-#[UsesClass(UpdateTransformer::class)]
-#[UsesClass(DeleteTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Cte\PgSqlCteShadowComposer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Upsert\PgSqlNativeUpsertProjector::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\PgSqlColumnTypeMapper::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Conflict\PgSqlConflictTarget::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\PgSqlValueRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\View\PgSqlViewDefinitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\View\PgSqlViewShadowRenderer::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\GeneratedColumn\PgSqlGeneratedColumnProjector::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Partition\PgSqlPartitionPredicateRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Returning\PgSqlReturningProjectionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\PgSqlUpsertExpressionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaInitializer::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TargetSql::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TextFields::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\EscapeCursor::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\OperandInput::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\QuotedInput::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\TokenBoundary::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Table\TableMutationResolver::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Row\RowMutationResolver::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Conflict\ColumnSet::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Cte\HeaderParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Cte\IdentifierReferences::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Cte\PrefixMerge::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Cte\ShadowDependencies::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Diagnostic\KeywordSearch::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\ComparisonOperator::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\ExpressionCursor::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\ExpressionLexeme::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\PrecedenceParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\PrimaryParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\ActionClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\BranchTokens::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\RelationTarget::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\StatementParts::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\FromClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\RelationReference::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Returning\ProjectionItem::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\SampleClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\SampleTokens::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\StatementClassifier::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\ConflictClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\IdentifierDecoder::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\TargetTableParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Update\UpdateClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Delete\DeleteClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Insert\InsertClauseParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\SelectColumns::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\TableDefinitionClauses::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Transaction\KeywordForm::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeActionKind::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeMatchKind::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeStatement::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\PgSqlTableSample::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\PgSqlTableSampleMethod::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Transaction\PgSqlTransactionStatementParser::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Catalog\PartitionKeys::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Catalog\TableQueries::class)]
@@ -130,38 +57,13 @@ use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Key\IndexRows::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Key\PrimaryColumns::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Key\UniqueIndexes::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Sampling\SampleProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Sampling\TableColumns::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Upsert\ConflictPredicate::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Upsert\ExpressionBinder::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\ColumnDefinition::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\ColumnTypeDeclaration::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableBody::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableConstraint::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableFields::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\DefinitionEntry::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\DefinitionTokens::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\BoundPredicate::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\ClauseTokens::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Partition\StorageTable::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Context\TableContext::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\StatementRewriter::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\CastTypeMapper::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\CommentSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\QuotedSpan::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\BinaryStream::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\LiteralText::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Cte\RowSourceRenderer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\ExpressionCast::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\OrderedExpressions::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\SelectProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\UpsertProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\ValueProjection::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\MergeTransformer::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Merge\MatchConditions::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Merge\RowActions::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Update\ColumnProjection::class)]
 final class PgSqlPlatformTest extends TestCase
 {
     public function testReflectSchemaRegistersReflectedPartitionMetadata(): void
@@ -369,5 +271,37 @@ final class PgSqlPlatformTest extends TestCase
     public function testResultColumnTypeResolverDescribesTheDialect(): void
     {
         self::assertInstanceOf(PgSqlPdoResultColumnTypeResolver::class, (new PgSqlPlatform())->resultColumnTypeResolver());
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: QueryKind, 2?: string}>
+     */
+    public static function providerStatementsReadAsTextBefore(): iterable
+    {
+        yield '#459 TABLE statement' => ['TABLE items', QueryKind::READ];
+        yield 'TABLE ONLY statement' => ['TABLE ONLY items', QueryKind::READ];
+        yield 'TABLE statement in a derived table' => ['SELECT * FROM (TABLE items) AS t', QueryKind::READ];
+        yield 'standalone VALUES' => ["VALUES (1, 'a')", QueryKind::READ, "VALUES (1, 'a')"];
+        yield 'unquoted table name folded to lower case' => ['SELECT * FROM ITEMS', QueryKind::READ];
+        yield 'WITH inside a subquery' => ['SELECT * FROM items WHERE EXISTS (WITH c AS (SELECT 1) SELECT * FROM c)', QueryKind::READ];
+        yield 'INSERT with a dollar-quoted value holding a row separator' => ['INSERT INTO items (id, label) VALUES (4, $$a), (b$$)', QueryKind::WRITE_SIMULATED];
+        yield 'upsert reading the target through its alias' => ["INSERT INTO items AS t VALUES (1, 1, 'dup') ON CONFLICT (id) DO UPDATE SET label = t.label || '!'", QueryKind::WRITE_SIMULATED];
+        yield 'UPDATE to DEFAULT' => ['UPDATE items SET value = DEFAULT WHERE id = 1', QueryKind::WRITE_SIMULATED];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('providerStatementsReadAsTextBefore')]
+    public function testCreateRewriterRewritesTheStatementAgainstTheSession(string $sql, QueryKind $kind, string $reads = 'first'): void
+    {
+        $plan = ItemsSession::rewriter()->rewrite($sql);
+
+        self::assertSame($kind, $plan->kind());
+        self::assertStringContainsString($reads, $plan->sql());
+    }
+
+    public function testCreateRewriterRefusesAnUpdateOfAnUnknownColumn(): void
+    {
+        $this->expectException(\ZtdQuery\Exception\InvalidStatementException::class);
+
+        ItemsSession::rewriter()->rewrite('UPDATE items SET nope = 1');
     }
 }

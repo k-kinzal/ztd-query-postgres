@@ -13,10 +13,8 @@ use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaReflector;
 use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
 
 #[CoversClass(PgSqlSchemaReflector::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\PgSqlSelectRelationParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\View\PgSqlViewDefinitionParser::class)]
 #[UsesClass(PgSqlIdentifierQuoter::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Schema\View\PgSqlViewDefinitionParser::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Catalog\PartitionKeys::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Catalog\TableQueries::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Column\ColumnDefinitionSql::class)]
@@ -27,11 +25,6 @@ use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
 #[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Key\IndexRows::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Key\PrimaryColumns::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Key\UniqueIndexes::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\FromClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\RelationReference::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\PgSqlPartitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\BoundPredicate::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\ClauseTokens::class)]
 final class PgSqlSchemaReflectorTest extends TestCase
 {
     public function testReflectViewsReturnsEmptyWhenQueryFails(): void

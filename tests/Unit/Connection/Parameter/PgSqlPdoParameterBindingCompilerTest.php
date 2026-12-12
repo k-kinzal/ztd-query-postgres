@@ -5,20 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Connection\Parameter;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\Postgres\Connection\Parameter\PgSqlPdoParameterBindingCompiler;
-use ZtdQuery\Platform\Postgres\Connection\Parameter\PgSqlPdoPlaceholderEscaper;
 
 #[CoversClass(PgSqlPdoParameterBindingCompiler::class)]
-#[UsesClass(PgSqlPdoPlaceholderEscaper::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\EscapeCursor::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\OperandInput::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\QuotedInput::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Connection\Parameter\TokenBoundary::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\CommentSpan::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\QuotedSpan::class)]
 final class PgSqlPdoParameterBindingCompilerTest extends TestCase
 {
     public function testCompileMapsNativePositionsAndEscapesPostgreSqlOperators(): void
@@ -38,13 +28,13 @@ final class PgSqlPdoParameterBindingCompilerTest extends TestCase
         );
     }
 
-    public function testPreservesPdoPlaceholdersAndHandlesMissingNativeValues(): void
+    public function testEscapesEveryQuestionMarkOfAnOperatorAndHandlesMissingNativeValues(): void
     {
         $compiler = new PgSqlPdoParameterBindingCompiler();
 
         self::assertSame(
-            ['sql' => 'SELECT ?', 'params' => [1]],
-            $compiler->compile('SELECT ?', [1]),
+            ['sql' => 'SELECT meta ??| array[:__ztd_pdo_1], meta ?? \'?\'', 'params' => ['__ztd_pdo_1' => 'a']],
+            $compiler->compile('SELECT meta ?| array[$1], meta ? \'?\'', ['a']),
         );
         self::assertSame(
             ['sql' => 'SELECT $0, :__ztd_pdo_1', 'params' => ['__ztd_pdo_1' => 1]],
@@ -55,12 +45,17 @@ final class PgSqlPdoParameterBindingCompilerTest extends TestCase
             $compiler->compile('SELECT $1', null),
         );
         self::assertSame(
-            ['sql' => 'SELECT ?, :__ztd_pdo_1', 'params' => ['__ztd_pdo_1' => 1]],
-            $compiler->compile('SELECT ?, $1', [1]),
-        );
-        self::assertSame(
             ['sql' => 'SELECT $$ $1 $$, :__ztd_pdo_1', 'params' => ['__ztd_pdo_1' => 1]],
             $compiler->compile('SELECT $$ $1 $$, $1', [1]),
         );
+    }
+
+    public function testEscapeDoublesTheQuestionMarksOfOperatorsOnly(): void
+    {
+        $compiler = new PgSqlPdoParameterBindingCompiler();
+
+        self::assertSame("SELECT meta ?? 'a', meta ??| b, meta ??&c, '?', \"?\", \$1 -- ?", $compiler->escape("SELECT meta ? 'a', meta ?| b, meta ?&c, '?', \"?\", \$1 -- ?"));
+        self::assertSame('SELECT 1', $compiler->escape('SELECT 1'));
+        self::assertSame("SELECT '?", $compiler->escape("SELECT '?"));
     }
 }

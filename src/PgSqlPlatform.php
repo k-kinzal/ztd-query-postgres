@@ -11,17 +11,11 @@ use ZtdQuery\Platform\ParameterBindingCompiler;
 use ZtdQuery\Platform\Postgres\Connection\Copy\PgSqlCopySupport;
 use ZtdQuery\Platform\Postgres\Connection\Parameter\PgSqlPdoParameterBindingCompiler;
 use ZtdQuery\Platform\Postgres\Connection\Result\PgSqlPdoResultColumnTypeResolver;
-use ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard;
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaReflector;
-use ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlParser;
+use ZtdQuery\Platform\Postgres\Schema\ServerDialect;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\ResultColumnTypeResolver;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -40,12 +34,15 @@ use ZtdQuery\Shadow\ShadowStore;
  */
 final class PgSqlPlatform implements Platform
 {
+    private ?PgSqlStatementAnalyzer $analyzer = null;
+
     /**
      * {@inheritDoc}
      */
     public function reflectSchema(ConnectionInterface $connection): TableDefinitionRegistry
     {
-        $schemaParser = new PgSqlSchemaParser();
+        $this->analyzer = (new ServerDialect())->analyzer($connection);
+        $schemaParser = new PgSqlSchemaParser($this->analyzer);
         $registry = new TableDefinitionRegistry();
 
         $reflector = new PgSqlSchemaReflector($connection);
@@ -73,17 +70,7 @@ final class PgSqlPlatform implements Platform
      */
     public function createRewriter(ShadowStore $store, TableDefinitionRegistry $registry, ViewDefinitionSet $views): SqlRewriter
     {
-        $parser = new PgSqlParser();
-        $schemaParser = new PgSqlSchemaParser();
-
-        $guard = new PgSqlQueryGuard($parser);
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $transformer = new PgSqlTransformer($parser, $selectTransformer, $insertTransformer, $updateTransformer, $deleteTransformer);
-        $mutationResolver = new PgSqlMutationResolver($store, $registry, $schemaParser, $parser);
-        return new PgSqlRewriter($guard, $store, $registry, $transformer, $mutationResolver, $parser, $views);
+        return new PgSqlRewriter($store, $registry, new PgSqlSchemaParser($this->analyzer), $views, $this->analyzer);
     }
 
     /**

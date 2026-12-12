@@ -4,50 +4,45 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Connection\Copy;
 
+use SqlParser\Lexer\SourceException;
+use SqlParser\Lexer\Token;
+use SqlParser\PostgreSql\PostgreSqlParser;
 use ValueError;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\TokenDecoder;
 use ZtdQuery\Schema\TableDefinition;
-use ZtdQuery\Sql\SqlToken;
-use ZtdQuery\Sql\SqlTokenKind;
-use ZtdQuery\Sql\SqlTokenStream;
 
 /**
- * Target columns operations for PostgreSQL copy.
+ * Reads the relation and field list a COPY call names, with the PostgreSQL lexer: unquoted names fold to
+ * lower case, quoted ones keep their case.
  *
- * @visibility root
+ * @visibility ZtdQuery\Platform\Postgres
  */
 final class TargetColumns
 {
+    private static ?PostgreSqlParser $lexer = null;
+
     /**
+     * Returns the components of a table name: the table, or the schema and the table.
+     *
      * @return non-empty-list<string>
      * @throws ValueError
      */
     public function relationParts(string $tableName): array
     {
-        $parts = SqlTokenStream::tokenize($tableName, PgSqlLexerProfile::create())->splitTopLevel('.');
+        $parts = $this->names($tableName, '.', 'table name');
         if ($parts === []) {
             throw new ValueError('PostgreSQL COPY table name must not be empty.');
-        }
-        if (in_array('', $parts, true)) {
-            throw new ValueError('PostgreSQL COPY table name must not contain an empty qualifier component.');
         }
         if (count($parts) > 2) {
             throw new ValueError('PostgreSQL COPY table name may contain at most a schema and table component.');
         }
 
-        $components = [];
-        foreach ($parts as $part) {
-            $tokens = SqlTokenStream::tokenize($part, PgSqlLexerProfile::create())->significantTokens();
-            if (count($tokens) !== 1) {
-                throw new ValueError('PostgreSQL COPY table name must be an identifier or schema-qualified identifier.');
-            }
-            $components[] = $this->identifier($tokens[0], 'table name');
-        }
-
-        return $components;
+        return $parts;
     }
 
     /**
+     * Returns the columns COPY fills: the listed fields, or every column that is not generated.
+     *
      * @return list<string>
      * @throws ValueError
      */
@@ -63,39 +58,52 @@ final class TargetColumns
 
             return $columns;
         }
-
-        $parts = SqlTokenStream::tokenize($fields, PgSqlLexerProfile::create())->splitTopLevel();
-        if ($parts === [] || in_array('', $parts, true)) {
-            throw new ValueError('PostgreSQL COPY fields must contain at least one column identifier.');
-        }
-
         $columns = [];
-        foreach ($parts as $part) {
-            $tokens = SqlTokenStream::tokenize($part, PgSqlLexerProfile::create())->significantTokens();
-            if (count($tokens) !== 1) {
-                throw new ValueError('Each PostgreSQL COPY field must be a single column identifier.');
-            }
-            $column = $this->identifier($tokens[0], 'field');
+        foreach ($this->names($fields, ',', 'field') as $column) {
             if (in_array($column, $columns, true)) {
                 throw new ValueError(sprintf('PostgreSQL COPY field "%s" is specified more than once.', $column));
             }
             $columns[] = $column;
+        }
+        if ($columns === []) {
+            throw new ValueError('PostgreSQL COPY fields must contain at least one column identifier.');
         }
 
         return $columns;
     }
 
     /**
-     * Identifier.
+     * Reads names separated by a punctuation token.
+     *
+     * @return list<string>
      * @throws ValueError
      */
-    public function identifier(SqlToken $token, string $subject): string
+    public function names(string $text, string $separator, string $subject): array
     {
-        $parsed = SqlTokenStream::tokenize($token->text, PgSqlLexerProfile::create())->identifierAt();
-        if ($parsed === null) {
-            throw new ValueError(sprintf('PostgreSQL COPY %s must be a valid identifier.', $subject));
+        try {
+            $tokens = (self::$lexer ??= new PostgreSqlParser())->tokenize($text);
+        } catch (SourceException $failure) {
+            throw new ValueError(sprintf('PostgreSQL COPY %s must be a valid identifier.', $subject), 0, $failure);
+        }
+        $tokens = array_values(array_filter($tokens, static fn (Token $token): bool => $token->text !== ''));
+        $names = [];
+        foreach ($tokens as $index => $token) {
+            if ($index % 2 === 1) {
+                if ($token->name !== $separator) {
+                    throw new ValueError(sprintf('PostgreSQL COPY %s must be an identifier list separated by "%s".', $subject, $separator));
+                }
+
+                continue;
+            }
+            if (!TokenDecoder::isName($token)) {
+                throw new ValueError(sprintf('PostgreSQL COPY %s must be a valid identifier.', $subject));
+            }
+            $names[] = TokenDecoder::name($token);
+        }
+        if ($tokens !== [] && count($tokens) % 2 === 0) {
+            throw new ValueError(sprintf('PostgreSQL COPY %s must not contain an empty component.', $subject));
         }
 
-        return $token->kind === SqlTokenKind::Word ? strtolower($parsed['name']) : $parsed['name'];
+        return $names;
     }
 }

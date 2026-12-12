@@ -8,7 +8,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
 final class TargetColumnsTest extends TestCase
 {
     public function testRelationParts(): void
@@ -25,11 +24,17 @@ final class TargetColumnsTest extends TestCase
         self::assertSame(['name', 'id'], (new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns())->columns('name,id', new \ZtdQuery\Schema\TableDefinition(['id', 'name'], ['id' => 'INTEGER', 'name' => 'TEXT'], ['id'], [], [])));
     }
 
-    public function testIdentifier(): void
+    public function testRelationPartsFoldUnquotedNamesAndKeepQuotedOnes(): void
     {
-        $sql = '"a""b"';
-        $tokens = \ZtdQuery\Sql\SqlTokenStream::tokenize($sql, \ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::create())->significantTokens();
+        self::assertSame(['Public', 'a"b'], (new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns())->relationParts('"Public"."a""b"'));
+        self::assertSame(['public', 'users'], (new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns())->relationParts('PUBLIC . Users'));
+    }
 
-        self::assertSame('a"b', (new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns())->identifier($tokens[0], 'relation'));
+    public function testNamesReadsSeparatedNames(): void
+    {
+        $columns = new \ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns();
+
+        self::assertSame(['id', 'Name'], $columns->names('ID , "Name"', ',', 'column list'));
+        self::assertSame(['public', 'a"b'], $columns->names('public."a""b"', '.', 'table name'));
     }
 }

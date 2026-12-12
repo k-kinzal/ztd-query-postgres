@@ -7,9 +7,9 @@ namespace ZtdQuery\Platform\Postgres\Connection\Copy;
 use ValueError;
 use ZtdQuery\Platform\CopySupport;
 use ZtdQuery\Platform\CopyTarget;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Schema\TableDefinition;
-use ZtdQuery\Sql\SqlTokenStream;
 
 /**
  * Copy support for PostgreSQL queries.
@@ -86,7 +86,9 @@ final class PgSqlCopySupport implements CopySupport
      */
     public function isCopyStatement(string $sql): bool
     {
-        return SqlTokenStream::tokenize($sql, PgSqlLexerProfile::create())->firstTopLevelKeyword() === 'COPY';
+        $statement = (new PgSqlStatementAnalyzer())->analyze($sql);
+
+        return $statement !== null && (new StatementTokens($statement))->statementNode()?->name === 'CopyStmt';
     }
 
     /**

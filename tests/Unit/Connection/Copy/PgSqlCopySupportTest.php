@@ -6,13 +6,11 @@ namespace Tests\Unit\Connection\Copy;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\Postgres\Connection\Copy\PgSqlCopySupport;
 use ZtdQuery\Schema\TableDefinition;
 
 #[CoversClass(PgSqlCopySupport::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TargetColumns::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TargetSql::class)]
 #[CoversClass(\ZtdQuery\Platform\Postgres\Connection\Copy\TextFields::class)]

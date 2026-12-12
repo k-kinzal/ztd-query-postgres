@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Postgres\Schema\Reflection\Catalog;
 
 use ZtdQuery\Connection\ConnectionInterface;
-use ZtdQuery\Platform\Postgres\Sql\Partition\PgSqlPartitionParser;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
+use ZtdQuery\Platform\Postgres\Sql\Partition\PartitionClauses;
 use ZtdQuery\Schema\Partition\TablePartitionKey;
 
 /**
@@ -28,7 +29,7 @@ final class PartitionKeys
      */
     public function reflect(): array
     {
-        $parser = new PgSqlPartitionParser();
+        $analyzer = new PgSqlStatementAnalyzer();
         $keys = [];
         $keyStatement = $this->connection->query(
             'SELECT c.relname AS table_name, pg_get_partkeydef(c.oid) AS partition_key '
@@ -44,7 +45,8 @@ final class PartitionKeys
                 if (!is_string($tableName) || $tableName === '' || !is_string($partitionKey)) {
                     continue;
                 }
-                $key = $parser->parseKey("PARTITION BY $partitionKey");
+                $statement = $analyzer->analyze("CREATE TABLE ztd_partition_key () PARTITION BY $partitionKey");
+                $key = $statement === null ? null : (new PartitionClauses())->key($statement);
                 if ($key !== null) {
                     $keys[$tableName] = $key;
                 }

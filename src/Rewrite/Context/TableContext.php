@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Postgres\Rewrite\Context;
 
 use ZtdQuery\Platform\Postgres\Rewrite\Partition\PgSqlPartitionPredicateRenderer;
-use ZtdQuery\Platform\Postgres\Rewrite\View\PgSqlViewShadowRenderer;
 use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -56,13 +55,12 @@ final class TableContext
         $context = $this->fillDefinitions($context);
         $context = $this->applyPartitions($context, $allData);
 
-        foreach ((new PgSqlViewShadowRenderer())->render($this->views, array_keys($context)) as $viewName => $viewSql) {
+        foreach ($this->views->orderedDefinitions() as $viewName => $definition) {
             if (isset($context[$viewName])) {
                 continue;
             }
-            $context[$viewName] = ['viewSql' => $viewSql];
+            $context[$viewName] = ['viewSql' => $definition->query];
         }
-
         return $context;
     }
 

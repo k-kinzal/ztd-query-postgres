@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Schema;
 
-use ZtdQuery\Platform\Postgres\Schema\Key\PgSqlForeignKeyDefinitionParser;
+use SqlSemantics\Platform\PostgreSql\Statement;
+use SqlSemantics\StatementKind;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Schema\TableDefinition;
 
 /**
  * PostgreSQL implementation of SchemaParser.
  *
- * Parses CREATE TABLE statements into structured schema metadata.
+ * Builds table definitions from `CREATE TABLE` statements, as SQL Semantics reads them.
  *
  * @visibility public
  * @example Read primary keys from table DDL
@@ -19,8 +21,18 @@ use ZtdQuery\Schema\TableDefinition;
  */
 final class PgSqlSchemaParser implements SchemaParser
 {
+    private PgSqlStatementAnalyzer $analyzer;
+
     /**
-     * {@inheritDoc}
+     * Creates a parser that reads CREATE TABLE statements with the analyzer, or with one for the newest supported PostgreSQL release when none is given.
+     */
+    public function __construct(?PgSqlStatementAnalyzer $analyzer = null)
+    {
+        $this->analyzer = $analyzer ?? new PgSqlStatementAnalyzer();
+    }
+
+    /**
+     * Returns the definition a `CREATE TABLE` declares, or null when the SQL declares no table ZTD can hold.
      *
      * @visibility public
      * @example Read columns and the primary key from a table definition
@@ -30,16 +42,24 @@ final class PgSqlSchemaParser implements SchemaParser
      */
     public function parse(string $createTableSql): ?TableDefinition
     {
-        $body = (new Definition\TableBody())->tableBody($createTableSql);
-        if ($body === null) {
+        $statement = $this->analyzer->analyze($createTableSql);
+
+        return $statement === null ? null : $this->fromStatement($statement);
+    }
+
+    /**
+     * Returns the definition an analyzed `CREATE TABLE` declares, or null when it is not one or PostgreSQL would refuse it.
+     */
+    public function fromStatement(Statement $statement): ?TableDefinition
+    {
+        if ($statement->kind() !== StatementKind::CreateTable || $statement->hasErrors()) {
+            return null;
+        }
+        $declaration = $statement->declarations()[0] ?? null;
+        if ($declaration === null || $declaration->querySpan !== null) {
             return null;
         }
 
-        $fields = new Definition\TableFields();
-        $foreignKeys = (new PgSqlForeignKeyDefinitionParser())->parseCreateTable($createTableSql);
-        foreach ((new Definition\TableBody())->splitTableBody($body) as $entry) {
-            $fields->appendEntry($entry);
-        }
-        return $fields->definition($createTableSql, $foreignKeys);
+        return (new Create\DeclaredTable())->definition($declaration, $statement);
     }
 }

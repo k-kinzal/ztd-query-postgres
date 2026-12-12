@@ -5,16 +5,8 @@ declare(strict_types=1);
 namespace Bench;
 
 use PhpBench\Attributes as Bench;
-use ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard;
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
-use ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlParser;
 use ZtdQuery\Schema\TableDefinition;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\ShadowStore;
@@ -48,29 +40,7 @@ final class RewriterBench
             ),
         );
 
-        $parser = new PgSqlParser();
-        $selectTransformer = new SelectTransformer();
-        $insertTransformer = new InsertTransformer($parser, $selectTransformer);
-        $updateTransformer = new UpdateTransformer($parser, $selectTransformer);
-        $deleteTransformer = new DeleteTransformer($parser, $selectTransformer);
-        $transformer = new PgSqlTransformer(
-            $parser,
-            $selectTransformer,
-            $insertTransformer,
-            $updateTransformer,
-            $deleteTransformer,
-        );
-        $schemaParser = new PgSqlSchemaParser();
-        $mutationResolver = new PgSqlMutationResolver($store, $registry, $schemaParser, $parser);
-
-        $this->rewriter = new PgSqlRewriter(
-            new PgSqlQueryGuard($parser),
-            $store,
-            $registry,
-            $transformer,
-            $mutationResolver,
-            $parser,
-        );
+        $this->rewriter = new PgSqlRewriter($store, $registry, new PgSqlSchemaParser());
     }
 
     /**

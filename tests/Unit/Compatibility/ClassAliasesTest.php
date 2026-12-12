@@ -8,9 +8,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
-use ZtdQuery\Platform\Postgres\PgSqlParser;
-use ZtdQuery\Platform\Postgres\PgSqlQueryGuard;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer;
+use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
 use ZtdQuery\Rewrite\QueryKind;
 
 #[CoversNothing]
@@ -18,29 +16,28 @@ use ZtdQuery\Rewrite\QueryKind;
 #[PreserveGlobalState(false)]
 final class ClassAliasesTest extends TestCase
 {
-    public function testFormerParserAndGuardNamesStillClassifySql(): void
+    public function testFormerGuardNameStillClassifiesSql(): void
     {
-        $parser = new PgSqlParser();
-        $guard = new PgSqlQueryGuard($parser);
+        $guard = new \ZtdQuery\Platform\Postgres\PgSqlQueryGuard();
 
         self::assertSame(QueryKind::READ, $guard->classify('SELECT id FROM users'));
     }
 
-    public function testFormerParameterTypeAcceptsTheNewTransformerBeforeTheFormerNameIsUsed(): void
+    public function testFormerParameterTypeAcceptsTheNewQuoterBeforeTheFormerNameIsUsed(): void
     {
-        $transformer = new SelectTransformer();
-        $accept = static fn (\ZtdQuery\Platform\Postgres\Transformer\SelectTransformer $value): \ZtdQuery\Platform\Postgres\Transformer\SelectTransformer => $value;
+        $quoter = new PgSqlIdentifierQuoter();
+        $accept = static fn (\ZtdQuery\Platform\Postgres\PgSqlIdentifierQuoter $value): \ZtdQuery\Platform\Postgres\PgSqlIdentifierQuoter => $value;
 
-        self::assertSame($transformer, $accept($transformer));
-        self::assertSame('SELECT 1', $accept($transformer)->transform('SELECT 1', []));
+        self::assertSame($quoter, $accept($quoter));
+        self::assertSame('"a""b"', $accept($quoter)->quote('a"b'));
     }
 
-    public function testNewParameterTypeAcceptsTheFormerTransformerBeforeTheNewNameIsUsed(): void
+    public function testNewParameterTypeAcceptsTheFormerQuoterBeforeTheNewNameIsUsed(): void
     {
-        $transformer = new \ZtdQuery\Platform\Postgres\Transformer\SelectTransformer();
-        $accept = static fn (SelectTransformer $value): SelectTransformer => $value;
+        $quoter = new \ZtdQuery\Platform\Postgres\PgSqlIdentifierQuoter();
+        $accept = static fn (PgSqlIdentifierQuoter $value): PgSqlIdentifierQuoter => $value;
 
-        self::assertSame($transformer, $accept($transformer));
-        self::assertSame('SELECT 1', $accept($transformer)->transform('SELECT 1', []));
+        self::assertSame($quoter, $accept($quoter));
+        self::assertSame('"a""b"', $accept($quoter)->quote('a"b'));
     }
 }

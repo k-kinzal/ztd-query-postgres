@@ -5,44 +5,47 @@ declare(strict_types=1);
 namespace Bench;
 
 use PhpBench\Attributes as Bench;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlParser;
+use SqlSemantics\Platform\PostgreSql\Statement;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 
 /**
- * Measures PostgreSQL statement classification and splitting.
+ * Measures PostgreSQL statement analysis and splitting.
  */
 final class ParserBench
 {
-    private PgSqlParser $parser;
+    private PgSqlStatementAnalyzer $analyzer;
 
     private string $selectSql = 'SELECT u.id, u.name, o.status FROM users u JOIN orders o ON o.user_id = u.id WHERE u.id = 1';
 
     private string $insertSql = "INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@example.com')";
 
     /**
-     * Initializes the parser before measuring SQL operations.
+     * Initializes the analyzer before measuring SQL operations.
      */
     public function setUp(): void
     {
-        $this->parser = new PgSqlParser();
+        $this->analyzer = new PgSqlStatementAnalyzer();
     }
 
     /**
-     * Classifies a SELECT query with a join and a filter.
+     * Analyzes a SELECT query with a join and a filter.
      */
     #[Bench\BeforeMethods('setUp')]
     #[Bench\Revs(250)]
-    public function benchClassifySelect(): void
+    public function benchAnalyzeSelect(): ?Statement
     {
-        $this->parser->classifyStatement($this->selectSql);
+        return $this->analyzer->analyze($this->selectSql);
     }
 
     /**
-     * Splits a single INSERT statement into parser input statements.
+     * Splits a single INSERT statement into statements.
+     *
+     * @return list<string>
      */
     #[Bench\BeforeMethods('setUp')]
     #[Bench\Revs(250)]
-    public function benchSplitInsert(): void
+    public function benchSplitInsert(): array
     {
-        $this->parser->splitStatements($this->insertSql);
+        return $this->analyzer->split($this->insertSql);
     }
 }

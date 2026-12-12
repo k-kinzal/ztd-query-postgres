@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Shadow\Resolution;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use Tests\Fake\AnalyzedSql;
+use ZtdQuery\Exception\UnknownSchemaException;
+use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
+use ZtdQuery\Platform\Postgres\Shadow\Mutation\Table\MultiDropTableMutation;
+use ZtdQuery\Platform\Postgres\Shadow\Resolution\TableMutationResolver;
+use ZtdQuery\Schema\TableDefinitionRegistry;
+use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
+use ZtdQuery\Shadow\Mutation\Table\CreateTableLikeMutation;
+use ZtdQuery\Shadow\Mutation\Table\CreateTableMutation;
+use ZtdQuery\Shadow\Mutation\Table\DropTableMutation;
+use ZtdQuery\Shadow\ShadowStore;
+
+#[CoversClass(TableMutationResolver::class)]
+final class TableMutationResolverTest extends TestCase
+{
+    public function testResolveCreateTableReadsEachFormOfCreateTable(): void
+    {
+        $resolver = new TableMutationResolver(AnalyzedSql::users(), new PgSqlSchemaParser());
+        $create = static function (string $sql) use ($resolver): object {
+            $statement = AnalyzedSql::onUsers($sql);
+
+            return $resolver->resolveCreateTable($statement, $statement->schemaEffects()[0], $sql);
+        };
+
+        self::assertInstanceOf(CreateTableMutation::class, $create('CREATE TABLE t (id INT)'));
+        self::assertInstanceOf(CreateTableLikeMutation::class, $create('CREATE TABLE t (LIKE users)'));
+        self::assertInstanceOf(CreateTableAsSelectMutation::class, $create('CREATE TABLE t AS SELECT id FROM users'));
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('Table already exists');
+        $create('CREATE TABLE users (id INT)');
+    }
+
+    public function testResolveDropTableDropsEachTable(): void
+    {
+        $registry = AnalyzedSql::users();
+        $registry->register('logs', (new PgSqlSchemaParser())->parse('CREATE TABLE logs (id INT)') ?? self::fail());
+        $resolver = new TableMutationResolver($registry, new PgSqlSchemaParser());
+
+        self::assertInstanceOf(DropTableMutation::class, $resolver->resolveDropTable(AnalyzedSql::drops(AnalyzedSql::onUsers('DROP TABLE users')), 'DROP TABLE users'));
+        self::assertInstanceOf(MultiDropTableMutation::class, $resolver->resolveDropTable(AnalyzedSql::drops(AnalyzedSql::against('DROP TABLE users, logs', $registry)), 'DROP TABLE users, logs'));
+
+        $this->expectException(UnknownSchemaException::class);
+        $resolver->resolveDropTable(AnalyzedSql::drops(AnalyzedSql::onUsers('DROP TABLE missing')), 'DROP TABLE missing');
+    }
+
+    public function testResolveAlterTableRefusesAlterTable(): void
+    {
+        $statement = AnalyzedSql::onUsers('ALTER TABLE users ADD COLUMN age INT');
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        (new TableMutationResolver(AnalyzedSql::users(), new PgSqlSchemaParser()))->resolveAlterTable($statement->schemaEffects()[0], 'ALTER TABLE users ADD COLUMN age INT');
+    }
+
+    public function testLikeSourceNamesTheCopiedTable(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        self::assertSame('users', $resolver->likeSource(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING ALL)')));
+        self::assertNull($resolver->likeSource(AnalyzedSql::onUsers('CREATE TABLE t (id INT)')));
+    }
+
+    public function testResolvePartitionDeclaresThePartitionOfItsParent(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('logs', (new PgSqlSchemaParser())->parse('CREATE TABLE logs (id INT, at DATE) PARTITION BY RANGE (at)') ?? self::fail());
+        $sql = "CREATE TABLE logs_2024 PARTITION OF logs FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')";
+        $resolver = new TableMutationResolver($registry, new PgSqlSchemaParser());
+
+        $mutation = $resolver->resolvePartition(AnalyzedSql::against($sql, $registry), 'logs_2024', 'logs', false, $sql);
+        $mutation->apply(new ShadowStore(), []);
+
+        self::assertSame('logs', $registry->get('logs_2024')?->partitionRelation?->parentTable);
+    }
+}

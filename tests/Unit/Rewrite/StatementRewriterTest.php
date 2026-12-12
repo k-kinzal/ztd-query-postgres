@@ -6,172 +6,220 @@ namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Clause\InsertClause;
+use SqlSemantics\Clause\MergeClause;
+use Tests\Fake\AnalyzedSql;
+use Tests\Fake\SeededRewriter;
+use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\UnknownSchemaException;
+use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\Postgres\Rewrite\StatementRewriter;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
+use ZtdQuery\Rewrite\AffectedRowsMode;
+use ZtdQuery\Rewrite\QueryKind;
+use ZtdQuery\Shadow\Mutation\Row\UpdateMutation;
+use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
+use ZtdQuery\Shadow\Mutation\Table\SynchronizeMutation;
+use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
 
-#[CoversClass(\ZtdQuery\Platform\Postgres\Rewrite\StatementRewriter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Table\TableMutationResolver::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Row\RowMutationResolver::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Conflict\ColumnSet::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Cte\HeaderParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Cte\IdentifierReferences::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Cte\PrefixMerge::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Cte\ShadowDependencies::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Diagnostic\KeywordSearch::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\ComparisonOperator::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\ExpressionCursor::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\ExpressionLexeme::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\PrecedenceParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\Expression\PrimaryParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\ActionClause::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\BranchTokens::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\RelationTarget::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\StatementParts::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\FromClause::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\RelationReference::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Returning\ProjectionItem::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\SampleClause::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\SampleTokens::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\StatementClassifier::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\ConflictClause::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\IdentifierDecoder::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\TargetTableParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Update\UpdateClauseParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Delete\DeleteClauseParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Insert\InsertClauseParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Dml\Insert\InsertClauseParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\SelectColumns::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Statement\TableDefinitionClauses::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\PgSqlColumnTypeMapper::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Conflict\PgSqlConflictTarget::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Cte\PgSqlCteShadowComposer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\PgSqlForeignKeyDefinitionParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\GeneratedColumn\PgSqlGeneratedColumnProjector::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeActionKind::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeClause::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeMatchKind::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Merge\PgSqlMergeStatement::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Upsert\PgSqlNativeUpsertProjector::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\PgSqlPartitionParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Partition\PgSqlPartitionPredicateRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Diagnostic\PgSqlReadOnlyDiagnosticStatement::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Returning\PgSqlReturningProjectionParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\PgSqlSelectRelationParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\PgSqlTableSample::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\PgSqlTableSampleMethod::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Sampling\PgSqlTableSampleParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Sampling\PgSqlTableSampleRewriter::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\PgSqlUpsertExpressionParser::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\PgSqlValueRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\View\PgSqlViewShadowRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\PostgreSqlLexicalMasker::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Sampling\SampleProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Sampling\TableColumns::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Upsert\ConflictPredicate::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Upsert\ExpressionBinder::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\ColumnDefinition::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\ColumnTypeDeclaration::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableBody::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableConstraint::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Definition\TableFields::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\DefinitionEntry::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Key\DefinitionTokens::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\BoundPredicate::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\ClauseTokens::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Partition\StorageTable::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Context\TableContext::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\CastTypeMapper::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\CommentSpan::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Lexing\QuotedSpan::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\BinaryStream::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\LiteralText::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Cte\RowSourceRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertRowRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertSelectRenderer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\ExpressionCast::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\OrderedExpressions::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\SelectProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\UpsertProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Insert\ValueProjection::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\MergeTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Merge\MatchConditions::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Merge\RowActions::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer::class)]
-#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Transformer\Update\ColumnProjection::class)]
+#[CoversClass(StatementRewriter::class)]
 final class StatementRewriterTest extends TestCase
 {
-    public function testRewriteStatementShadowsRegisteredTables(): void
+    public function testRewriteStatementReadsTheShadowRows(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-        $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
-        $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-        $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
-        self::assertNotNull($definition);
-        $registry->register('users', $definition);
-        $store = new \ZtdQuery\Shadow\ShadowStore();
-        $views = new \ZtdQuery\Schema\ViewDefinitionSet();
-        $guard = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser);
-        $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-        $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-        $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, $schemaParser, $parser);
-        $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\StatementRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\Cte\PgSqlCteShadowComposer(), $guard, $resolver, $parser, new \ZtdQuery\Platform\Postgres\Rewrite\Partition\PgSqlPartitionPredicateRenderer(), $registry, new \ZtdQuery\Platform\Postgres\Rewrite\Returning\PgSqlReturningProjectionParser(), $store, $transformer, $views);
-        $plan = $rewriter->rewriteStatement('SELECT * FROM users');
-        self::assertSame(\ZtdQuery\Rewrite\QueryKind::READ, $plan->kind());
-        self::assertStringContainsString('"users" AS MATERIALIZED', $plan->sql());
+        [$rewriter] = SeededRewriter::withUsers();
+
+        $plan = $rewriter->rewriteStatement('SELECT id FROM users WHERE id > 0', 'SELECT id FROM users WHERE id > 0');
+
+        self::assertSame(QueryKind::READ, $plan->kind());
+        self::assertSame(SeededRewriter::shadow() . "\nSELECT id FROM users WHERE id > 0", $plan->sql());
         self::assertNull($plan->mutation());
     }
 
-    public function testValidateReadTablesRejectsUndeclaredRelations(): void
+    public function testRewriteStatementSimulatesWritesWithoutApplyingThem(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-        $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
-        $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-        $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
-        self::assertNotNull($definition);
-        $registry->register('users', $definition);
-        $store = new \ZtdQuery\Shadow\ShadowStore();
-        $views = new \ZtdQuery\Schema\ViewDefinitionSet();
-        $guard = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser);
-        $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-        $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-        $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, $schemaParser, $parser);
-        $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\StatementRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\Cte\PgSqlCteShadowComposer(), $guard, $resolver, $parser, new \ZtdQuery\Platform\Postgres\Rewrite\Partition\PgSqlPartitionPredicateRenderer(), $registry, new \ZtdQuery\Platform\Postgres\Rewrite\Returning\PgSqlReturningProjectionParser(), $store, $transformer, $views);
-        $this->expectException(\ZtdQuery\Exception\UnknownSchemaException::class);
-        $rewriter->validateReadTables('SELECT * FROM missing');
+        [$rewriter, , $store] = SeededRewriter::withUsers();
+
+        $plan = $rewriter->rewriteStatement('UPDATE users SET id = id + 1', 'UPDATE users SET id = id + 1');
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertInstanceOf(UpdateMutation::class, $plan->mutation());
+        self::assertSame([['id' => 7, 'name' => 'Ada']], $store->get('users'));
     }
 
-    public function testRewriteMutationStagesDdlUntilItIsApplied(): void
+    public function testRewriteStatementRejectsUnknownReadSources(): void
     {
-        $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-        $schemaParser = new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser();
-        $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-        $definition = $schemaParser->parse('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
-        self::assertNotNull($definition);
-        $registry->register('users', $definition);
-        $store = new \ZtdQuery\Shadow\ShadowStore();
-        $views = new \ZtdQuery\Schema\ViewDefinitionSet();
-        $guard = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser);
-        $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-        $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-        $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, $schemaParser, $parser);
-        $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\StatementRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\Cte\PgSqlCteShadowComposer(), $guard, $resolver, $parser, new \ZtdQuery\Platform\Postgres\Rewrite\Partition\PgSqlPartitionPredicateRenderer(), $registry, new \ZtdQuery\Platform\Postgres\Rewrite\Returning\PgSqlReturningProjectionParser(), $store, $transformer, $views);
-        $plan = $rewriter->rewriteMutation('CREATE TABLE events (id INT)', \ZtdQuery\Rewrite\QueryKind::DDL_SIMULATED, 'CREATE_TABLE', []);
+        [$rewriter] = SeededRewriter::withUsers();
+
+        $this->expectException(UnknownSchemaException::class);
+
+        $rewriter->rewriteStatement('SELECT * FROM missing', 'SELECT * FROM missing');
+    }
+
+    public function testRewriteStatementRejectsWritesTheDatabaseWouldReject(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('Column "nope" of relation "users" does not exist');
+
+        $rewriter->rewriteStatement('UPDATE users SET nope = 1', 'UPDATE users SET nope = 1');
+    }
+
+    public function testRewriteStatementRunsExplainAsWritten(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+
+        $plan = $rewriter->rewriteStatement('EXPLAIN SELECT 1', 'EXPLAIN SELECT 1');
+
+        self::assertSame(QueryKind::READ, $plan->kind());
+        self::assertSame('EXPLAIN SELECT 1', $plan->sql());
+    }
+
+    public function testRewriteStatementRefusesAStatementItCannotAnalyze(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('Cannot analyze');
+
+        $rewriter->rewriteStatement('SELEC 1', 'SELEC 1');
+    }
+
+    public function testReadReturnsSqlReadingTheShadowRows(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+
+        $sql = $rewriter->read(AnalyzedSql::onUsers('SELECT public.users.id FROM public.users'));
+
+        self::assertSame(SeededRewriter::shadow() . "\nSELECT users.id FROM users", $sql);
+    }
+
+    public function testWriteReturnsTheRowsAnUpdateWouldWrite(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'UPDATE users SET id = id + 1 RETURNING id';
+
+        $plan = $rewriter->write(AnalyzedSql::onUsers($sql), $sql);
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
+        self::assertNotNull($plan->returningProjection());
+        self::assertSame(AffectedRowsMode::Matched, $plan->affectedRowsMode());
+        self::assertSame(SeededRewriter::shadow() . "\n" . 'SELECT id + 1 AS "id", "users"."name", "users"."id" AS "__ztd_original_id" FROM "users"', $plan->sql());
+    }
+
+    public function testWriteRefusesADataModifyingWith(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'WITH d AS (DELETE FROM users RETURNING id) UPDATE users SET name = \'x\' WHERE id IN (SELECT id FROM d)';
+
+        $this->expectException(UnsupportedSqlException::class);
+
+        $rewriter->write(AnalyzedSql::onUsers($sql), $sql);
+    }
+
+    public function testInsertProjectsTheInsertedRow(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = "INSERT INTO users VALUES (8, 'Bo')";
+        $statement = AnalyzedSql::onUsers($sql);
+        $insert = $statement->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+        [$relations, , $source] = $rewriter->shadowed($statement);
+
+        $select = $rewriter->insert($statement, $insert, $relations, $source, $sql);
+
+        self::assertSame('SELECT CAST(8 AS INTEGER) AS "id", CAST(\'Bo\' AS TEXT) AS "name"', $select->select);
+    }
+
+    public function testSchemaChangeReadsTheRowsOfCreateTableAsSelect(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'CREATE TABLE copy AS SELECT id FROM users';
+
+        $plan = $rewriter->schemaChange(AnalyzedSql::onUsers($sql), $sql, $sql);
+
+        self::assertSame(QueryKind::DDL_SIMULATED, $plan->kind());
+        self::assertInstanceOf(CreateTableAsSelectMutation::class, $plan->mutation());
+        self::assertSame(SeededRewriter::shadow() . "\nSELECT id FROM users", $plan->sql());
+    }
+
+    public function testSchemaChangeRefusesAlterTable(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'ALTER TABLE users ADD COLUMN age INTEGER';
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('ALTER TABLE');
+
+        $rewriter->schemaChange(AnalyzedSql::onUsers($sql), $sql, $sql);
+    }
+
+    public function testShadowedEditsTheSourceToReadTheShadow(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+
+        [$relations, $shadowed] = $rewriter->shadowed(AnalyzedSql::onUsers('SELECT public.users.id FROM public.users'));
+
+        self::assertTrue($relations->has('users'));
+        self::assertSame([], $shadowed->declaredNames());
+        self::assertSame('SELECT users.id FROM users', $shadowed->read([]));
+    }
+
+    public function testMergeSelectsTheRowsAMergeLeavesInItsTarget(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = "MERGE INTO users t USING (SELECT 7 AS id) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET name = 'Bo'";
+        $statement = AnalyzedSql::onUsers($sql);
+        $merge = $statement->writeClauses()[0];
+        self::assertInstanceOf(MergeClause::class, $merge);
+        [$relations, , $source] = $rewriter->shadowed($statement);
+
+        $select = $rewriter->merge($merge, $relations, $source, new StatementTokens($statement), $sql);
+
+        self::assertStringContainsString('\'Bo\' AS "name" FROM "users" AS "t" JOIN (SELECT 7 AS id) s ON (t.id = s.id)', $select->select);
+    }
+
+    public function testMergeIsPlannedAsASynchronizationCountingChangedRows(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = "MERGE INTO users t USING (SELECT 7 AS id) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET name = 'Bo'";
+
+        $plan = $rewriter->write(AnalyzedSql::onUsers($sql), $sql);
+
+        self::assertInstanceOf(SynchronizeMutation::class, $plan->mutation());
+        self::assertSame(AffectedRowsMode::Changed, $plan->affectedRowsMode());
+    }
+
+    public function testTruncateEmptiesTheTableWithoutReadingRows(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'TRUNCATE users';
+
+        $plan = $rewriter->truncate(AnalyzedSql::onUsers($sql), $sql);
+
         self::assertSame('SELECT 1 WHERE FALSE', $plan->sql());
-        self::assertFalse($registry->has('events'));
-        $mutation = $plan->mutation();
-        self::assertNotNull($mutation);
-        $mutation->apply($store, []);
-        self::assertTrue($registry->has('events'));
+        self::assertInstanceOf(TruncateMutation::class, $plan->mutation());
+    }
+
+    public function testWriteClauseRefusesWhereCurrentOf(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $sql = 'DELETE FROM users WHERE CURRENT OF c';
+        $statement = AnalyzedSql::onUsers($sql);
+
+        $this->expectException(UnsupportedSqlException::class);
+        $this->expectExceptionMessage('WHERE CURRENT OF');
+
+        $rewriter->writeClause($statement, new StatementTokens($statement), $sql);
+    }
+
+    public function testShadowCtesRendersTheShadowOfTheSessionRows(): void
+    {
+        [$rewriter] = SeededRewriter::withUsers();
+        $statement = AnalyzedSql::onUsers('SELECT * FROM users');
+        [$relations] = $rewriter->shadowed($statement);
+
+        self::assertSame([substr(SeededRewriter::shadow(), strlen('WITH '))], $rewriter->shadowCtes($relations)->for($statement));
     }
 }

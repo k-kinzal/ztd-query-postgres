@@ -9,15 +9,10 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Platform\Postgres\Schema\Partition\PgSqlPartitionReflector;
-use ZtdQuery\Platform\Postgres\Sql\Partition\PgSqlPartitionParser;
 use ZtdQuery\Schema\Partition\TablePartitionStrategy;
 
 #[CoversClass(PgSqlPartitionReflector::class)]
-#[UsesClass(PgSqlPartitionParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Schema\Reflection\Catalog\PartitionKeys::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\BoundPredicate::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Partition\ClauseTokens::class)]
 final class PgSqlPartitionReflectorTest extends TestCase
 {
     public function testReflectsKeysAndParentRelationsFromCatalog(): void

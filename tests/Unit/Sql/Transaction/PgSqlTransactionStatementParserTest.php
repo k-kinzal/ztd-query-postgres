@@ -6,16 +6,12 @@ namespace Tests\Unit\Sql\Transaction;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile;
 use ZtdQuery\Platform\Postgres\Sql\Transaction\PgSqlTransactionStatementParser;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Shadow\ShadowTransactions;
 
 #[CoversClass(PgSqlTransactionStatementParser::class)]
-#[UsesClass(PgSqlLexerProfile::class)]
-#[CoversClass(\ZtdQuery\Platform\Postgres\Sql\Transaction\KeywordForm::class)]
 final class PgSqlTransactionStatementParserTest extends TestCase
 {
     #[DataProvider('providerPostgresTransactionForms')]

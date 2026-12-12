@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Rewrite;
 
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\Postgres\Rewrite\Cte\PgSqlCteShadowComposer;
-use ZtdQuery\Platform\Postgres\Rewrite\Partition\PgSqlPartitionPredicateRenderer;
-use ZtdQuery\Platform\Postgres\Rewrite\Returning\PgSqlReturningProjectionParser;
-use ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer;
-use ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver;
-use ZtdQuery\Platform\Postgres\Sql\PgSqlParser;
+use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PdoPlaceholders;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\Postgres\Sql\Transaction\PgSqlTransactionStatementParser;
+use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
+use ZtdQuery\Platform\SchemaParser;
 use ZtdQuery\Rewrite\MultiRewritePlan;
 use ZtdQuery\Rewrite\RewritePlan;
 use ZtdQuery\Rewrite\RewriteStateCommitter;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
@@ -25,143 +26,105 @@ use ZtdQuery\Sql\TransactionStatement;
 /**
  * PostgreSQL rewrite implementation for ZTD.
  *
- * Orchestrates parsing, classification, transformation, and mutation resolution.
- * Uses Result Select Query approach (not RETURNING) for consistency across platforms.
+ * Every statement is analyzed with SQL Semantics against the relations the session holds, and rewritten
+ * from that analysis. PDO's positional placeholders `?` are numbered `$1`, `$2`, ... first, and `??`
+ * becomes the `?` the server sees, so the statement is read as PostgreSQL reads it.
  *
  * @visibility public
  * @example Compose a rewriter for an empty catalog
- *     $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
- *     $store = new \ZtdQuery\Shadow\ShadowStore();
- *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
- *     $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
- *     $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
- *     $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser(), $parser);
- *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser);
+ *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
 final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter
 {
+    private PgSqlStatementAnalyzer $analyzer;
+    private StatementRewriter $statements;
+    private ShadowIdentityAllocator $identities;
+
+    /**
+     * Binds the session state; the analyzer decides the grammar release and the search path.
+     */
+    public function __construct(
+        ShadowStore $shadowStore,
+        TableDefinitionRegistry $registry,
+        SchemaParser $schemaParser,
+        ?ViewDefinitionSet $views = null,
+        ?PgSqlStatementAnalyzer $analyzer = null,
+        ?CastRenderer $castRenderer = null,
+    ) {
+        $this->analyzer = $analyzer ?? new PgSqlStatementAnalyzer();
+        $this->identities = new ShadowIdentityAllocator();
+        $this->statements = new StatementRewriter(
+            $this->analyzer,
+            new PgSqlQueryGuard($this->analyzer),
+            $schemaParser,
+            $registry,
+            $shadowStore,
+            $views ?? new ViewDefinitionSet(),
+            $this->identities,
+            $castRenderer ?? new PgSqlCastRenderer(),
+        );
+    }
+
     /**
      * Parses a transaction control statement into a shadow transaction operation.
+     *
      * @visibility public
      * @example Ignore nontransaction statements
-     *     $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-     *     $store = new \ZtdQuery\Shadow\ShadowStore();
-     *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-     *     $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-     *     $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-     *     $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser(), $parser);
-     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser);
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
      *     $rewriter->transactionStatement('SELECT 1') // => null
      */
     public function transactionStatement(string $sql): ?TransactionStatement
     {
-        return (new PgSqlTransactionStatementParser())->parse($sql);
-    }
-
-    private PgSqlQueryGuard $guard;
-    private ShadowStore $shadowStore;
-    private TableDefinitionRegistry $registry;
-    private PgSqlTransformer $transformer;
-    private PgSqlMutationResolver $mutationResolver;
-    private PgSqlParser $parser;
-    private PgSqlReturningProjectionParser $returningProjectionParser;
-    private PgSqlCteShadowComposer $cteComposer;
-    private PgSqlPartitionPredicateRenderer $partitionPredicateRenderer;
-    private ViewDefinitionSet $views;
-
-    /**
-     * Initializes the collaborators and state used by this rewriter.
-     */
-    public function __construct(
-        PgSqlQueryGuard $guard,
-        ShadowStore $shadowStore,
-        TableDefinitionRegistry $registry,
-        PgSqlTransformer $transformer,
-        PgSqlMutationResolver $mutationResolver,
-        PgSqlParser $parser,
-        ?ViewDefinitionSet $views = null,
-    ) {
-        $this->guard = $guard;
-        $this->shadowStore = $shadowStore;
-        $this->registry = $registry;
-        $this->transformer = $transformer;
-        $this->mutationResolver = $mutationResolver;
-        $this->parser = $parser;
-        $this->returningProjectionParser = new PgSqlReturningProjectionParser();
-        $this->cteComposer = new PgSqlCteShadowComposer();
-        $this->partitionPredicateRenderer = new PgSqlPartitionPredicateRenderer();
-        $this->views = $views ?? new ViewDefinitionSet();
+        return (new PgSqlTransactionStatementParser($this->analyzer))->parse((new PdoPlaceholders())->number($sql));
     }
 
     /**
      * {@inheritDoc}
      *
      * @throws UnsupportedSqlException When SQL is empty, unparseable, or multi-statement.
-     * @throws UnknownSchemaException When SQL references unknown tables/columns.
+     * @throws UnknownSchemaException When SQL references unknown tables.
+     * @throws InvalidStatementException When ZTD refuses the statement as invalid against the session's relations.
      * @visibility public
      * @example Rewrite a constant read
-     *     $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-     *     $store = new \ZtdQuery\Shadow\ShadowStore();
-     *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-     *     $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-     *     $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-     *     $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser(), $parser);
-     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser);
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
      *     $plan = $rewriter->rewrite('SELECT 1');
      *     $plan->sql() // => 'SELECT 1'
      *     $plan->kind() === \ZtdQuery\Rewrite\QueryKind::READ // => true
      */
     public function rewrite(string $sql): RewritePlan
     {
-        $sql = trim($sql);
-        if ($sql === '') {
-            throw new UnsupportedSqlException($sql, 'Empty or unparseable');
-        }
-
-        $statements = $this->splitStatements($sql);
+        $statements = $this->analyzer->split((new PdoPlaceholders())->number($sql));
         if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
         }
-
         if (count($statements) > 1) {
             throw new UnsupportedSqlException($sql, 'Multi-statement');
         }
 
-        return (new StatementRewriter($this->cteComposer, $this->guard, $this->mutationResolver, $this->parser, $this->partitionPredicateRenderer, $this->registry, $this->returningProjectionParser, $this->shadowStore, $this->transformer, $this->views))->rewriteStatement($statements[0]);
+        return $this->statements->rewriteStatement($statements[0], $sql);
     }
 
     /**
      * {@inheritDoc}
      *
      * @throws UnsupportedSqlException When SQL is empty or unparseable.
-     * @throws UnknownSchemaException When SQL references unknown tables/columns.
+     * @throws UnknownSchemaException When SQL references unknown tables.
+     * @throws InvalidStatementException When ZTD refuses a statement as invalid against the session's relations.
      * @visibility public
      * @example Build ordered plans for multiple reads
-     *     $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-     *     $store = new \ZtdQuery\Shadow\ShadowStore();
-     *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-     *     $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-     *     $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-     *     $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser(), $parser);
-     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser);
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
      *     count($rewriter->rewriteMultiple('SELECT 1; SELECT 2')->plans()) // => 2
      */
     public function rewriteMultiple(string $sql): MultiRewritePlan
     {
-        $sql = trim($sql);
-        if ($sql === '') {
-            throw new UnsupportedSqlException($sql, 'Empty or unparseable');
-        }
-
-        $statements = $this->splitStatements($sql);
+        $statements = $this->analyzer->split((new PdoPlaceholders())->number($sql));
         if ($statements === []) {
             throw new UnsupportedSqlException($sql, 'Empty or unparseable');
         }
-
         $plans = [];
-        foreach ($statements as $stmt) {
-            $plans[] = (new StatementRewriter($this->cteComposer, $this->guard, $this->mutationResolver, $this->parser, $this->partitionPredicateRenderer, $this->registry, $this->returningProjectionParser, $this->shadowStore, $this->transformer, $this->views))->rewriteStatement($stmt);
+        foreach ($statements as $statement) {
+            $plans[] = $this->statements->rewriteStatement($statement, $statement);
         }
 
         return new MultiRewritePlan($plans);
@@ -169,53 +132,40 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter
 
     /**
      * {@inheritDoc}
+     *
      * @visibility public
      * @example Keep statement delimiters inside strings
-     *     $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-     *     $store = new \ZtdQuery\Shadow\ShadowStore();
-     *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-     *     $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-     *     $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-     *     $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser(), $parser);
-     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser);
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
      *     $rewriter->splitStatements("SELECT ';'; SELECT 2") // => ["SELECT ';'", 'SELECT 2']
      */
     public function splitStatements(string $sql): array
     {
-        return $this->parser->splitStatements($sql);
+        return $this->analyzer->split($sql);
     }
 
     /**
-     * Commits staged generated identity values after a successful rewrite.
+     * {@inheritDoc}
+     *
      * @visibility public
-     * @example Commit after a successful read
-     *     $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-     *     $store = new \ZtdQuery\Shadow\ShadowStore();
+     * @example Keep the sequence values a committed statement drew
      *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-     *     $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-     *     $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-     *     $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser(), $parser);
-     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser);
-     *     $rewriter->rewrite('SELECT 1');
+     *     $registry->register('users', (new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser())->parse('CREATE TABLE users (id SERIAL PRIMARY KEY, name TEXT)'));
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
+     *     $rewriter->rewrite("INSERT INTO users (name) VALUES ('Ada')");
      *     $rewriter->commitRewriteState();
-     *     $rewriter->rewrite('SELECT 2')->sql() // => 'SELECT 2'
+     *     str_contains($rewriter->rewrite("INSERT INTO users (name) VALUES ('Bob')")->sql(), 'CAST(2 AS INTEGER) AS "id"') // => true
      */
     public function commitRewriteState(): void
     {
-        $this->transformer->commitRewriteState();
+        $this->identities->commitProjection();
     }
 
     /**
-     * Returns a PostgreSQL SELECT that produces no rows.
+     * {@inheritDoc}
+     *
      * @visibility public
-     * @example Produce an empty result query
-     *     $parser = new \ZtdQuery\Platform\Postgres\Sql\PgSqlParser();
-     *     $store = new \ZtdQuery\Shadow\ShadowStore();
-     *     $registry = new \ZtdQuery\Schema\TableDefinitionRegistry();
-     *     $select = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\SelectTransformer();
-     *     $transformer = new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\PgSqlTransformer($parser, $select, new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\InsertTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\UpdateTransformer($parser, $select), new \ZtdQuery\Platform\Postgres\Rewrite\Transformer\DeleteTransformer($parser, $select));
-     *     $resolver = new \ZtdQuery\Platform\Postgres\Shadow\PgSqlMutationResolver($store, $registry, new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser(), $parser);
-     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard($parser), $store, $registry, $transformer, $resolver, $parser);
+     * @example Return a select with no rows
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
      *     $rewriter->emptyResultSelect() // => 'SELECT 1 WHERE FALSE'
      */
     public function emptyResultSelect(): string

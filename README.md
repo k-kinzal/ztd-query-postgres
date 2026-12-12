@@ -83,14 +83,18 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 | INSERT with VALUES or SELECT | Supported |
 | Upsert | `ON CONFLICT` |
 | UPDATE and DELETE | Supported, including `UPDATE ... FROM` and `DELETE ... USING` |
-| `RETURNING` | Supported |
+| MERGE | Supported, except `WHEN NOT MATCHED BY SOURCE` |
+| `RETURNING` | Columns of the written table, qualified, aliased, or `*` |
 | TRUNCATE | Supported |
 | CREATE TABLE, DROP TABLE | Supported |
 | ALTER TABLE | Unsupported |
-| BEGIN, COMMIT, ROLLBACK | Applied to the session: ROLLBACK discards the writes made since BEGIN |
+| BEGIN, COMMIT (END), ROLLBACK (ABORT), SAVEPOINT | Applied to the session: ROLLBACK discards the writes made since BEGIN |
+| Data-modifying `WITH`, `WHERE CURRENT OF`, two-phase commit | Unsupported |
 | Views, indexes, routines, triggers, SET, and server or user administration | Unsupported |
 
-Unsupported statements are handled as configured by `unsupportedBehavior`. The full specification is in [docs/spec.md](docs/spec.md).
+Unsupported statements are handled as configured by `unsupportedBehavior`.
+
+ZTD reads every statement with the PostgreSQL grammar of the server's major version, and resolves names with the server's search path as it is when the session starts. With PDO, ZTD reads `?` as a placeholder exactly where PDO does: in `prepare()`, and in `query()` when `ATTR_EMULATE_PREPARES` is off. There, write the jsonb operators `?`, `?|` and `?&` as `??`, `??|` and `??&`, as you would without ZTD. In `exec()`, and in `query()` with emulated prepares, write them as PostgreSQL does. The full specification is in [docs/spec.md](docs/spec.md).
 
 ## License
 

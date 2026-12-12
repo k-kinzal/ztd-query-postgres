@@ -5,16 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Schema\View;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ZtdQuery\Platform\Postgres\Schema\View\PgSqlViewDefinitionParser;
-use ZtdQuery\Platform\Postgres\Sql\Relation\PgSqlSelectRelationParser;
 
 #[CoversClass(PgSqlViewDefinitionParser::class)]
-#[UsesClass(PgSqlSelectRelationParser::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\PgSqlLexerProfile::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\FromClause::class)]
-#[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Relation\RelationReference::class)]
 final class PgSqlViewDefinitionParserTest extends TestCase
 {
     public function testFromQueryParsesAQueryUsingPostgreSqlRelationRules(): void
