@@ -777,6 +777,12 @@ PostgreSQL errors are classified using SQLSTATE codes and error message patterns
 | DROP TABLE unknown_table | ZTD | `UnknownSchemaException` |
 | ALTER TABLE unknown_table | ZTD | `UnknownSchemaException` |
 
+An `INSERT` into a table the session does not know is reported as `UnknownSchemaException` and handled as configured by `unknownSchemaBehavior`, also in a session that knows no table yet: passed through, PostgreSQL refuses it itself (`42P01`). ZTD never simulates rows into a table nothing declared.
+
+#### Dropped Table
+
+A table dropped in the session is gone for the session, whatever the physical database still holds under its name. A statement that reads or writes it (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, also through a join or a subquery) is refused whatever `unknownSchemaBehavior` says, as PostgreSQL refuses a relation that does not exist: `relation "<name>" does not exist` (SQLSTATE `42P01`). The refusal is a `RemovedTableException`, which carries the SQLSTATE. A later `CREATE TABLE` of the name creates an empty table.
+
 #### Non-existent Column
 
 | Operation | Detection | Behavior |

@@ -62,4 +62,21 @@ final class StatementValidatorTest extends TestCase
     {
         self::assertSame('missing', (new StatementValidator())->missingTable(AnalyzedSql::onUsers('SELECT * FROM users, missing, other')));
     }
+
+    public function testAssertInsertableRefusesAnInsertInASessionThatKnowsNoRelation(): void
+    {
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: nosuch');
+
+        (new StatementValidator())->assertInsertable(AnalyzedSql::statement('INSERT INTO nosuch (id) VALUES (1)'), 'INSERT INTO nosuch (id) VALUES (1)', false);
+    }
+
+    public function testAssertInsertableLeavesAnInsertToAssertValidWhereTheSessionKnowsItsRelations(): void
+    {
+        $statement = AnalyzedSql::onUsers('INSERT INTO users (id) VALUES (1)');
+
+        (new StatementValidator())->assertInsertable($statement, 'INSERT INTO users (id) VALUES (1)', true);
+
+        self::assertCount(1, $statement->writeClauses());
+    }
 }

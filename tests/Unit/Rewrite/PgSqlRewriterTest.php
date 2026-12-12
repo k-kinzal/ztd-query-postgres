@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use ZtdQuery\Exception\RemovedTableException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Rewrite\PgSqlQueryGuard;
@@ -75,6 +77,33 @@ final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         self::assertNotNull($plan->mutation());
         self::assertInstanceOf(InsertMutation::class, $plan->mutation());
+    }
+
+    #[TestWith(['SELECT * FROM users'])]
+    #[TestWith(["INSERT INTO users (id, name, email) VALUES (3, 'stray', 'x')"])]
+    #[TestWith(["UPDATE users SET name = 'b'"])]
+    #[TestWith(['DELETE FROM users'])]
+    public function testATableTheSessionDroppedIsRefusedAsAnUndefinedRelation(string $sql): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('users', new TableDefinition(['id', 'name', 'email'], ['id' => 'INTEGER', 'name' => 'VARCHAR(255)', 'email' => 'TEXT'], ['id'], ['id'], []));
+        $registry->markRemoved('users');
+        $rewriter = new PgSqlRewriter(new ShadowStore(), $registry, new PgSqlSchemaParser());
+
+        $this->expectException(RemovedTableException::class);
+        $this->expectExceptionMessage('relation "users" does not exist');
+
+        $rewriter->rewrite($sql);
+    }
+
+    public function testAnInsertInASessionThatKnowsNoRelationIsAnUnknownTable(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $this->expectException(UnknownSchemaException::class);
+        $this->expectExceptionMessage('Unknown table: nosuch');
+
+        $rewriter->rewrite("INSERT INTO nosuch (id, name) VALUES (1, 'Alice')");
     }
 
     public function testUpdateReturnsWriteSimulatedWithMutation(): void
