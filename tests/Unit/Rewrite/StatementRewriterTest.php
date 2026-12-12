@@ -105,7 +105,7 @@ final class StatementRewriterTest extends TestCase
         self::assertSame(QueryKind::WRITE_SIMULATED, $plan->kind());
         self::assertNotNull($plan->returningProjection());
         self::assertSame(AffectedRowsMode::Matched, $plan->affectedRowsMode());
-        self::assertSame(SeededRewriter::shadow() . "\n" . 'SELECT id + 1 AS "id", "users"."name", "users"."id" AS "__ztd_original_id" FROM "users"', $plan->sql());
+        self::assertSame(SeededRewriter::shadow() . "\n" . 'SELECT CAST(id + 1 AS INTEGER) AS "id", "users"."name", "users"."id" AS "__ztd_original_id" FROM "users"', $plan->sql());
     }
 
     public function testWriteRefusesADataModifyingWith(): void
@@ -177,7 +177,7 @@ final class StatementRewriterTest extends TestCase
 
         $select = $rewriter->merge($merge, $relations, $source, new StatementTokens($statement), $sql);
 
-        self::assertStringContainsString('\'Bo\' AS "name" FROM "users" AS "t" JOIN (SELECT 7 AS id) s ON (t.id = s.id)', $select->select);
+        self::assertStringContainsString('CAST(\'Bo\' AS TEXT) AS "name" FROM "users" AS "t" JOIN (SELECT 7 AS id) s ON (t.id = s.id)', $select->select);
     }
 
     public function testMergeIsPlannedAsASynchronizationCountingChangedRows(): void

@@ -222,7 +222,7 @@ final class StatementRewriter
     public function insert(Statement $statement, InsertClause $insert, ShadowRelations $relations, SourceText $source, string $sql): WriteSelect
     {
         $this->identities->beginProjection();
-        $select = (new Projection\InsertProjection($relations, $this->identities, $this->castRenderer, new StatementTokens($statement)))->of($insert, $source, $sql);
+        $select = (new Projection\InsertProjection($relations, $this->identities, new StatementTokens($statement)))->of($insert, $source, $sql);
         $upsert = $insert->upsert;
         if ($upsert === null) {
             return $select;
@@ -235,7 +235,7 @@ final class StatementRewriter
         }
         $relation = $relations->get($table);
 
-        return (new Projection\UpsertProjection($statement, $source))->of(
+        return (new Projection\UpsertProjection($statement, $source, new Projection\ColumnAssignment($relations, new StatementTokens($statement)), $sql))->of(
             $select,
             $upsert,
             $table,

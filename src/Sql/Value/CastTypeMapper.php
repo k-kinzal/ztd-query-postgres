@@ -34,14 +34,14 @@ final class CastTypeMapper
             ColumnTypeFamily::DOUBLE => 'DOUBLE PRECISION',
             ColumnTypeFamily::DECIMAL => NativeCastTarget::decimal($type->nativeType),
             ColumnTypeFamily::STRING => NativeCastTarget::string($type->nativeType),
-            ColumnTypeFamily::TEXT => 'TEXT',
+            ColumnTypeFamily::TEXT => strtoupper($nativeType) === 'CITEXT' ? 'CITEXT' : 'TEXT',
             ColumnTypeFamily::BOOLEAN => 'BOOLEAN',
             ColumnTypeFamily::DATE => 'DATE',
-            ColumnTypeFamily::TIME => 'TIME',
-            ColumnTypeFamily::DATETIME => 'TIMESTAMP',
-            ColumnTypeFamily::TIMESTAMP => 'TIMESTAMP',
+            ColumnTypeFamily::TIME => NativeCastTarget::temporal($nativeType, 'TIME'),
+            ColumnTypeFamily::DATETIME,
+            ColumnTypeFamily::TIMESTAMP => NativeCastTarget::temporal($nativeType, 'TIMESTAMP'),
             ColumnTypeFamily::BINARY => 'BYTEA',
-            ColumnTypeFamily::JSON => 'JSONB',
+            ColumnTypeFamily::JSON => strtoupper($nativeType) === 'JSON' ? 'JSON' : 'JSONB',
         };
     }
 }

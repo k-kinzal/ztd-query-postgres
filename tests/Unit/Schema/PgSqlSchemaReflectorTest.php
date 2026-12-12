@@ -377,7 +377,7 @@ final class PgSqlSchemaReflectorTest extends TestCase
             return array_shift($statementResults) ?? false;
         });
         $r = new PgSqlSchemaReflector($connection);
-        self::assertSame("CREATE TABLE \"t\" (\n  \"x\" CHAR(1)\n)", $r->getCreateStatement('t'));
+        self::assertSame("CREATE TABLE \"t\" (\n  \"x\" BPCHAR\n)", $r->getCreateStatement('t'));
     }
     public function testExactSqlPreservesBitWidths(): void
     {
@@ -744,7 +744,7 @@ final class PgSqlSchemaReflectorTest extends TestCase
         });
         $reflector = new PgSqlSchemaReflector($connection);
         $reflector->getCreateStatement('users');
-        self::assertSame('SELECT column_name, data_type, character_maximum_length, ' . 'numeric_precision, numeric_scale, is_nullable, column_default, ' . 'udt_name, domain_schema, domain_name, is_identity, identity_generation, ' . 'is_generated, generation_expression ' . 'FROM information_schema.columns ' . "WHERE table_schema = current_schema() AND table_name = 'users' " . 'ORDER BY ordinal_position', $queries[0]);
+        self::assertSame('SELECT column_name, data_type, character_maximum_length, ' . 'numeric_precision, numeric_scale, datetime_precision, is_nullable, column_default, ' . 'udt_name, domain_schema, domain_name, is_identity, identity_generation, ' . 'is_generated, generation_expression ' . 'FROM information_schema.columns ' . "WHERE table_schema = current_schema() AND table_name = 'users' " . 'ORDER BY ordinal_position', $queries[0]);
     }
     public function testReflectsSchemaQualifiedDomainTypeInsteadOfItsBaseType(): void
     {

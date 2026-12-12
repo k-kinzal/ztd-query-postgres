@@ -22,10 +22,10 @@ final class NativeTypeSql
             'CHARACTER' => $this->buildCharType($col),
             'BIT', 'BIT VARYING' => $this->buildBitType($dataType, $col),
             'NUMERIC' => $this->buildNumericType($col),
-            'TIMESTAMP WITHOUT TIME ZONE' => 'TIMESTAMP',
-            'TIMESTAMP WITH TIME ZONE' => 'TIMESTAMPTZ',
-            'TIME WITHOUT TIME ZONE' => 'TIME',
-            'TIME WITH TIME ZONE' => 'TIMETZ',
+            'TIMESTAMP WITHOUT TIME ZONE' => $this->buildTemporalType('TIMESTAMP', $col),
+            'TIMESTAMP WITH TIME ZONE' => $this->buildTemporalType('TIMESTAMPTZ', $col),
+            'TIME WITHOUT TIME ZONE' => $this->buildTemporalType('TIME', $col),
+            'TIME WITH TIME ZONE' => $this->buildTemporalType('TIMETZ', $col),
             'USER-DEFINED' => $this->resolveUserDefinedType($udtName),
             'ARRAY' => $this->resolveArrayType($udtName),
             default => $dataType,
@@ -57,7 +57,25 @@ final class NativeTypeSql
             return "CHAR($maxLen)";
         }
 
-        return 'CHAR(1)';
+        return 'BPCHAR';
+    }
+
+    /**
+     * Writes a time or timestamp type with the precision it was declared with; six digits, the default, is
+     * left unwritten.
+     *
+     * @template T
+     * @param string $type `TIME`, `TIMETZ`, `TIMESTAMP` or `TIMESTAMPTZ`
+     * @param array<string, T> $col
+     */
+    public function buildTemporalType(string $type, array $col): string
+    {
+        $precision = $col['datetime_precision'] ?? null;
+        if ((is_int($precision) || (is_string($precision) && ctype_digit($precision))) && (int) $precision < 6) {
+            return $type . '(' . (int) $precision . ')';
+        }
+
+        return $type;
     }
 
     /**

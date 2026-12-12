@@ -156,6 +156,7 @@ final class MergeProjection
             throw new UnsupportedSqlException($sql, 'MERGE INSERT values count does not match column count');
         }
         $provided = [];
+        $spans = [];
         foreach ($listed as $index => $column) {
             if (!in_array($column, $columns, true)) {
                 throw new UnsupportedSqlException($sql, 'MERGE INSERT references an unknown target column');
@@ -163,15 +164,19 @@ final class MergeProjection
             $tokens = $this->tokens->within($clause->valueSpans[$index]);
             if (count($tokens) !== 1 || $tokens[0]->name !== 'DEFAULT') {
                 $provided[$column] = $source->slice($clause->valueSpans[$index]);
+                $spans[$column] = $clause->valueSpans[$index];
             }
         }
         $relation = $this->relations->get($table) ?? [];
         foreach ($this->identities->allocateSelectStarts($table, $relation['identityStrategies'] ?? [], array_keys($provided), $relation['rows'] ?? []) as $column => $start) {
             $provided[$column] = $start . ' + ROW_NUMBER() OVER () - 1';
         }
+        $values = new ColumnAssignment($this->relations, $this->tokens);
         $selects = [];
         foreach ((new InsertRowProjectionPlanner())->plan($columns, $provided, $relation['columnDefaults'] ?? []) as $projection) {
-            $selects[] = ($projection->providedExpression() ?? $projection->defaultExpressionValue() ?? 'NULL') . ' AS ' . $this->quoter->quote($projection->targetColumn());
+            $column = $projection->targetColumn();
+            $span = isset($provided[$column]) ? ($spans[$column] ?? null) : null;
+            $selects[] = $values->of($projection->providedExpression() ?? $projection->defaultExpressionValue() ?? 'NULL', $span, $table, $column, $sql) . ' AS ' . $this->quoter->quote($column);
         }
 
         return 'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceSql

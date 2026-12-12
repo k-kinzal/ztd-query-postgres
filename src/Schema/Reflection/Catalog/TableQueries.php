@@ -29,7 +29,7 @@ final class TableQueries
         $escapedTableName = str_replace("'", "''", $tableName);
         return $this->connection->query(
             'SELECT column_name, data_type, character_maximum_length, '
-            . 'numeric_precision, numeric_scale, is_nullable, column_default, '
+            . 'numeric_precision, numeric_scale, datetime_precision, is_nullable, column_default, '
             . 'udt_name, domain_schema, domain_name, is_identity, identity_generation, '
             . 'is_generated, generation_expression '
             . 'FROM information_schema.columns '

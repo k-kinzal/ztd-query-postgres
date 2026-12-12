@@ -8,6 +8,7 @@ use SqlSemantics\Clause\UpsertAction;
 use SqlSemantics\Clause\UpsertClause;
 use SqlSemantics\Platform\PostgreSql\Statement;
 use SqlSemantics\Span;
+use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
 use ZtdQuery\Shadow\Mutation\UpsertMutationRow;
@@ -17,7 +18,8 @@ use ZtdQuery\Shadow\Mutation\UpsertMutationRow;
  *
  * Each incoming row carries the value of every assignment and of the `WHERE` condition, evaluated by the
  * database against the existing row it conflicts with, NULL when there is none. The mutation then replaces
- * the existing row with those values. Column names resolve as the analysis bound them: `EXCLUDED.c` reads
+ * the existing row with those values, converted to the types of their columns (see {@see ColumnAssignment}).
+ * Column names resolve as the analysis bound them: `EXCLUDED.c` reads
  * the incoming row, and the target's name, alias or no qualifier reads the existing row.
  *
  * @visibility ZtdQuery\Platform\Postgres
@@ -33,7 +35,7 @@ final class UpsertProjection
     /**
      * Creates the projection of the DO UPDATE side of an INSERT ... ON CONFLICT.
      */
-    public function __construct(private Statement $statement, private SourceText $source)
+    public function __construct(private Statement $statement, private SourceText $source, private ColumnAssignment $values, private string $sql)
     {
         $this->quoter = new PgSqlIdentifierQuoter();
     }
@@ -45,6 +47,7 @@ final class UpsertProjection
      * @param list<string> $tableColumns
      * @param list<list<string>> $candidateKeys
      * @param array<string, string> $defaults Column => default expression
+     * @throws InvalidStatementException When a value cannot be assigned to its column.
      */
     public function of(WriteSelect $incoming, UpsertClause $upsert, string $table, ?string $alias, array $tableColumns, array $candidateKeys, array $defaults, ?Span $conflictPredicate, ?int $scopeId): WriteSelect
     {
@@ -67,7 +70,13 @@ final class UpsertProjection
         $existing = 'FROM ' . $this->quoter->quote($table) . ' AS ' . $existingAlias . ' WHERE ' . $conflict . ' LIMIT 1';
         $codec = new UpsertMutationRow();
         foreach ($upsert->assignments as $index => $assignment) {
-            $value = $assignment->isDefault ? ($defaults[$assignment->column] ?? 'NULL') : $this->bound($assignment->valueSpan, $target, $scopeId, self::EXISTING);
+            $value = $this->values->of(
+                $assignment->isDefault ? ($defaults[$assignment->column] ?? 'NULL') : $this->bound($assignment->valueSpan, $target, $scopeId, self::EXISTING),
+                $assignment->isDefault ? null : $assignment->valueSpan,
+                $table,
+                $assignment->column,
+                $this->sql,
+            );
             $selects[] = '(SELECT ' . $value . ' ' . $existing . ') AS ' . $this->quoter->quote($codec->valueColumn($index));
         }
         if ($upsert->whereSpan !== null) {

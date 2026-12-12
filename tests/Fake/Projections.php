@@ -13,7 +13,6 @@ use ZtdQuery\Platform\Postgres\Rewrite\Projection\MergeProjection;
 use ZtdQuery\Platform\Postgres\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\UpsertExpressions;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
-use ZtdQuery\Platform\Postgres\Sql\Value\PgSqlCastRenderer;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
 use ZtdQuery\Schema\ColumnDeclaration;
 use ZtdQuery\Schema\ColumnTypeFamily;
@@ -50,7 +49,7 @@ final class Projections
             throw new LogicException('Not an INSERT: ' . $sql);
         }
 
-        return [new InsertProjection($relations, new ShadowIdentityAllocator(), new PgSqlCastRenderer(), new StatementTokens($statement)), $insert, $statement];
+        return [new InsertProjection($relations, new ShadowIdentityAllocator(), new StatementTokens($statement)), $insert, $statement];
     }
 
     /**
@@ -88,5 +87,26 @@ final class Projections
         }
 
         return [new UpsertExpressions($statement, ['users', 't'], $sql), $insert, $statement];
+    }
+
+    /**
+     * Returns the shadow of `users`, whose columns are of the types an assignment converts differently.
+     */
+    public static function typed(): ShadowRelations
+    {
+        return new ShadowRelations(['users' => [
+            'rows' => [],
+            'columns' => ['id', 'flag', 'code', 'initial', 'born', 'seen', 'scores', 'doc', 'untyped'],
+            'columnTypes' => [
+                'id' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER'),
+                'flag' => new ColumnDeclaration(ColumnTypeFamily::BOOLEAN, 'BOOLEAN'),
+                'code' => new ColumnDeclaration(ColumnTypeFamily::STRING, 'VARCHAR(5)'),
+                'initial' => new ColumnDeclaration(ColumnTypeFamily::STRING, 'CHAR'),
+                'born' => new ColumnDeclaration(ColumnTypeFamily::DATE, 'DATE'),
+                'seen' => new ColumnDeclaration(ColumnTypeFamily::TIMESTAMP, 'timestamptz'),
+                'scores' => new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER[]'),
+                'doc' => new ColumnDeclaration(ColumnTypeFamily::JSON, 'JSONB'),
+            ],
+        ]]);
     }
 }

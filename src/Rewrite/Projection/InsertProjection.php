@@ -9,7 +9,6 @@ use SqlSemantics\Clause\InsertSourceKind;
 use SqlSemantics\Span;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnsupportedSqlException;
-use ZtdQuery\Platform\CastRenderer;
 use ZtdQuery\Platform\Postgres\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\SourceText;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
@@ -17,14 +16,13 @@ use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
 use ZtdQuery\Rewrite\InsertRowProjectionPlanner;
 use ZtdQuery\Rewrite\InsertSelectProjectionPlanner;
 use ZtdQuery\Rewrite\ShadowIdentityAllocator;
-use ZtdQuery\Schema\ColumnDeclaration;
-use ZtdQuery\Schema\ColumnTypeFamily;
 
 /**
  * Projects an `INSERT` into the rows it inserts.
  *
- * Each row lists every column of the table: the value written for it, cast to the column's type, or the
- * column's default, or the next identity value, or NULL. `DEFAULT` written as a value is the default.
+ * Each row lists every column of the table: the value written for it, or the column's default, or the next
+ * identity value, or NULL, converted to the column's type as an assignment converts it (see {@see ColumnAssignment}).
+ * `DEFAULT` written as a value is the default.
  *
  * @visibility ZtdQuery\Platform\Postgres
  */
@@ -34,8 +32,10 @@ final class InsertProjection
 
     private PgSqlIdentifierQuoter $quoter;
 
-    /** @var array<string, true> Values that are a lone parameter */
-    private array $parameters = [];
+    private ColumnAssignment $values;
+
+    /** @var array<string, Span> Where the row being projected writes each column it provides */
+    private array $spans = [];
 
     /**
      * Creates the projection of the rows an INSERT adds.
@@ -43,16 +43,17 @@ final class InsertProjection
     public function __construct(
         private ShadowRelations $relations,
         private ShadowIdentityAllocator $identities,
-        private CastRenderer $castRenderer,
         private StatementTokens $tokens,
     ) {
         $this->quoter = new PgSqlIdentifierQuoter();
+        $this->values = new ColumnAssignment($relations, $tokens);
     }
 
     /**
      * Returns the select of the inserted rows.
      *
      * @throws UnsupportedSqlException
+     * @throws InvalidStatementException When a value cannot be assigned to its column.
      */
     public function of(InsertClause $insert, SourceText $source, string $sql): WriteSelect
     {
@@ -65,9 +66,9 @@ final class InsertProjection
 
         return match ($insert->sourceKind) {
             InsertSourceKind::Query => $this->fromQuery($insert, $source, $table, $tableColumns, $listed !== [] ? $listed : $tableColumns, $sql),
-            InsertSourceKind::DefaultValues => new WriteSelect($this->row([], $table, $tableColumns)),
+            InsertSourceKind::DefaultValues => new WriteSelect($this->row([], $table, $tableColumns, $sql)),
             InsertSourceKind::Values => new WriteSelect(implode(' UNION ALL ', array_map(
-                fn ($row): string => $this->row($this->provided($row->valueSpans, $listed, $tableColumns, $source, $table, $sql), $table, $tableColumns),
+                fn ($row): string => $this->row($this->provided($row->valueSpans, $listed, $tableColumns, $source, $table, $sql), $table, $tableColumns, $sql),
                 $insert->valueRows,
             ))),
             InsertSourceKind::Assignments => throw new UnsupportedSqlException($sql, 'Insert statement has no values to project'),
@@ -96,6 +97,7 @@ final class InsertProjection
             ));
         }
         $provided = [];
+        $this->spans = [];
         foreach ($columns as $index => $column) {
             $value = $values[$index];
             $tokens = $this->tokens->within($value);
@@ -103,21 +105,20 @@ final class InsertProjection
                 continue;
             }
             $provided[$column] = $source->slice($value);
-            if (count($tokens) === 1 && $tokens[0]->name === 'PARAM') {
-                $this->parameters[$provided[$column]] = true;
-            }
+            $this->spans[$column] = $value;
         }
 
         return $provided;
     }
 
     /**
-     * Renders one inserted row.
+     * Renders one inserted row; the values provided are those {@see provided()} paired last.
      *
      * @param array<string, string> $provided
      * @param list<string> $tableColumns
+     * @throws InvalidStatementException When a value cannot be assigned to its column.
      */
-    public function row(array $provided, string $table, array $tableColumns): string
+    public function row(array $provided, string $table, array $tableColumns, string $sql): string
     {
         $relation = $this->relations->get($table);
         $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
@@ -130,7 +131,8 @@ final class InsertProjection
                 ?? $projection->defaultExpressionValue()
                 ?? ($projection->generatedIdentityValue() !== null ? (string) $projection->generatedIdentityValue() : 'NULL');
             $column = $projection->targetColumn();
-            $selects[] = $this->cast($expression, isset($provided[$column], $this->parameters[$expression]), $table, $column) . ' AS ' . $this->quoter->quote($column);
+            $span = isset($provided[$column]) ? ($this->spans[$column] ?? null) : null;
+            $selects[] = $this->values->of($expression, $span, $table, $column, $sql) . ' AS ' . $this->quoter->quote($column);
         }
 
         return 'SELECT ' . implode(', ', $selects);
@@ -142,6 +144,7 @@ final class InsertProjection
      * @param list<string> $tableColumns
      * @param list<string> $sourceColumns
      * @throws UnsupportedSqlException
+     * @throws InvalidStatementException When a value cannot be assigned to its column.
      */
     public function fromQuery(InsertClause $insert, SourceText $source, string $table, array $tableColumns, array $sourceColumns, string $sql): WriteSelect
     {
@@ -163,7 +166,7 @@ final class InsertProjection
                 $start !== null => $start . ' + ROW_NUMBER() OVER () - 1',
                 default => $projection->defaultExpressionValue() ?? 'NULL',
             };
-            $selects[] = $expression . ' AS ' . $this->quoter->quote($projection->targetColumn());
+            $selects[] = $this->values->of($expression, null, $table, $projection->targetColumn(), $sql, $index !== null) . ' AS ' . $this->quoter->quote($projection->targetColumn());
         }
         $aliases = array_map(fn (int $index): string => $this->quoter->quote('__ztd_insert_' . $index), array_keys($sourceColumns));
 
@@ -171,23 +174,5 @@ final class InsertProjection
             'SELECT ' . implode(', ', $selects) . ' FROM ' . $sourceName,
             [$sourceName . ' (' . implode(', ', $aliases) . ') AS (' . $source->slice($insert->querySpan) . ')'],
         );
-    }
-
-    /**
-     * Casts a written value to the type of its column. A lone parameter written to a boolean column reads
-     * the empty string PDO binds for false as false.
-     */
-    public function cast(string $expression, bool $parameter, string $table, string $column): string
-    {
-        $relation = $this->relations->get($table);
-        $type = $relation === null || isset($relation['viewSql']) ? null : ($relation['columnTypes'][$column] ?? null);
-        if (!$type instanceof ColumnDeclaration) {
-            return $expression;
-        }
-        if ($parameter && $type->family === ColumnTypeFamily::BOOLEAN) {
-            return "CAST(COALESCE(NULLIF(CAST($expression AS TEXT), ''), 'false') AS BOOLEAN)";
-        }
-
-        return $this->castRenderer->renderCast($expression, $type);
     }
 }

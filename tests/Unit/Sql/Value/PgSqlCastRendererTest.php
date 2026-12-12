@@ -264,7 +264,7 @@ final class PgSqlCastRendererTest extends \PHPUnit\Framework\TestCase
     {
         $renderer = new PgSqlCastRenderer();
         $type = new ColumnDeclaration(ColumnTypeFamily::TIMESTAMP, 'TIMESTAMPTZ');
-        self::assertSame('CAST(NULL AS TIMESTAMP)', $renderer->renderNullCast($type));
+        self::assertSame('CAST(NULL AS TIMESTAMP WITH TIME ZONE)', $renderer->renderNullCast($type));
     }
     public function testRenderNullCastBinary(): void
     {

@@ -19,6 +19,21 @@ final class NativeTypeSqlTest extends TestCase
         self::assertSame('INT4[]', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTypeSql('ARRAY', '_INT4', []));
 
         self::assertSame('VARCHAR(64)', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTypeSql('CHARACTER VARYING', 'VARCHAR', ['character_maximum_length' => 64]));
+
+        self::assertSame('TIMESTAMPTZ(3)', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTypeSql('TIMESTAMP WITH TIME ZONE', 'TIMESTAMPTZ', ['datetime_precision' => 3]));
+
+        self::assertSame('TIMESTAMP', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTypeSql('TIMESTAMP WITHOUT TIME ZONE', 'TIMESTAMP', ['datetime_precision' => 6]));
+
+        self::assertSame('TIME(0)', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTypeSql('TIME WITHOUT TIME ZONE', 'TIME', ['datetime_precision' => '0']));
+
+        self::assertSame('TIMETZ', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTypeSql('TIME WITH TIME ZONE', 'TIMETZ', []));
+    }
+
+    public function testBuildTemporalType(): void
+    {
+        self::assertSame('TIMESTAMP(0)', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTemporalType('TIMESTAMP', ['datetime_precision' => 0]));
+
+        self::assertSame('TIMETZ', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildTemporalType('TIMETZ', ['datetime_precision' => 6]));
     }
 
     public function testBuildVarcharType(): void
@@ -32,7 +47,7 @@ final class NativeTypeSqlTest extends TestCase
     {
         self::assertSame('CHAR(24)', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildCharType(['character_maximum_length' => 24]));
 
-        self::assertSame('CHAR(1)', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildCharType([]));
+        self::assertSame('BPCHAR', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Column\NativeTypeSql())->buildCharType([]));
     }
 
     public function testBuildBitType(): void

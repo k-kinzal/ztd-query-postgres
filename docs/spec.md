@@ -137,8 +137,10 @@ WITH "users" AS MATERIALIZED (
     (CAST(1 AS INTEGER), CAST('Alice' AS TEXT))
   ) AS t("id", "name")
 )
-SELECT 'Bob' AS "name", "users"."id" FROM "users" WHERE id = 1
+SELECT CAST('Bob' AS TEXT) AS "name", "users"."id" FROM "users" WHERE id = 1
 ```
+
+Each assigned value is converted to the type of its column in the result select, as for INSERT (see [Data Type Errors](#data-type-errors)), so a value the column cannot hold fails the UPDATE itself.
 
 **Supported Syntax:**
 - `UPDATE ... SET ... WHERE ...` - Single table update
@@ -711,20 +713,26 @@ SELECT "col""name" FROM "users"
 
 | ColumnTypeFamily | PostgreSQL CAST Type |
 |------------------|---------------------|
-| `INTEGER` | `INTEGER` |
+| `INTEGER` | `SMALLINT`, `INTEGER` or `BIGINT` |
 | `FLOAT` | `REAL` |
 | `DOUBLE` | `DOUBLE PRECISION` |
 | `DECIMAL` | `NUMERIC(p,s)` (preserves precision/scale) |
-| `STRING` | `VARCHAR(n)` or `TEXT` |
-| `TEXT` | `TEXT` |
+| `STRING` | `VARCHAR(n)`, `VARCHAR`, `CHAR(n)` (`CHAR(1)` for `CHAR` without a length), `BPCHAR` or `NAME` |
+| `TEXT` | `TEXT` or `CITEXT` |
 | `BOOLEAN` | `BOOLEAN` |
 | `DATE` | `DATE` |
-| `TIME` | `TIME` |
-| `DATETIME` | `TIMESTAMP` |
-| `TIMESTAMP` | `TIMESTAMP` |
+| `TIME` | `TIME(p)`, with `WITH TIME ZONE` for `TIMETZ` |
+| `DATETIME` | `TIMESTAMP(p)`, with `WITH TIME ZONE` for `TIMESTAMPTZ` |
+| `TIMESTAMP` | `TIMESTAMP(p)`, with `WITH TIME ZONE` for `TIMESTAMPTZ` |
 | `BINARY` | `BYTEA` |
-| `JSON` | `JSONB` |
-| `UNKNOWN` | Native type or `TEXT` fallback |
+| `JSON` | `JSON` or `JSONB` |
+| `UNKNOWN` | Native type (for example `BIT(8)`) or `TEXT` fallback |
+
+The precision `(p)` is written only when the column declares one. Arrays keep their native type.
+
+A table created by `CREATE TABLE ... AS SELECT` takes its column types from the result of the query, and keeps the
+lengths of `VARCHAR(n)`, `CHAR(n)`, `BIT(n)` and `BIT VARYING(n)`, the precision and scale of `NUMERIC(p,s)` and
+the precision of `TIME(p)` and `TIMESTAMP(p)`, with or without time zone.
 
 ### Native Type to ColumnTypeFamily Mapping
 
@@ -800,18 +808,26 @@ A table dropped in the session is gone for the session, whatever the physical da
 
 ### Data Type Errors
 
-ZTD applies CAST to all values in INSERT/UPDATE based on SchemaRegistry metadata. Type conversion errors are detected by the database.
+ZTD converts every value an INSERT, UPDATE, `ON CONFLICT DO UPDATE` or MERGE writes to the type of its column in the result select, so a value the column cannot hold fails the statement that writes it, with the error PostgreSQL raises, and never reaches the shadow. PostgreSQL converts such a value with an assignment cast, which accepts fewer conversions than an explicit `CAST` and applies a length differently; ZTD converts it the same way:
+
+- A value written to a `BOOLEAN` column is the operand of `AND TRUE`, which PostgreSQL converts to boolean by the assignment rules: a string literal or a parameter is read as a boolean, and a value of a type with no assignment cast to boolean, such as the integer `0` or a `TEXT` column, fails with SQLSTATE `42804` (`argument of AND must be type boolean`).
+- A value written to a `VARCHAR(n)`, `CHAR(n)`, `BIT(n)` or `BIT VARYING(n)` column is cast to the type without its length, and the length is applied by PostgreSQL's own length function as an assignment applies it: a string that does not fit fails with SQLSTATE `22001` unless only spaces are cut off, and a bit string of another length than `BIT(n)` fails with SQLSTATE `22026`, where an explicit `CAST` would cut or pad it.
+- A value written as a number or as `TRUE` or `FALSE` to a column of another type ZTD knows, to which PostgreSQL has no assignment cast from that literal's type (for example `TRUE` to an `INTEGER` column, or `0` to a `DATE` column), is refused by ZTD with an `InvalidStatementException` (`datatype_mismatch`).
+- Any other value is cast to the column's type with `CAST`, so a value of a type PostgreSQL only converts with an explicit cast, such as a `TEXT` column written to an `INTEGER` column, is converted where PostgreSQL refuses it.
+
+A column of `INSERT ... SELECT` is read through the CTE the statement is rewritten over, where PostgreSQL has already read its string literals as text; a value written from it to a `BOOLEAN` column is therefore cast with `CAST`, and is not refused for its type.
 
 **Example:**
 ```sql
--- Schema: users (id INTEGER, name TEXT, created_at TIMESTAMP)
+-- Schema: users (id INTEGER, name VARCHAR(20), active BOOLEAN, created_at TIMESTAMP)
 -- Original
-INSERT INTO users (id, name, created_at) VALUES ('123', 'Alice', '2024-01-01')
+INSERT INTO users (id, name, active, created_at) VALUES ('123', 'Alice', 't', '2024-01-01')
 
--- Result Select (with CAST)
+-- Result Select
 SELECT
   CAST('123' AS INTEGER) AS "id",
-  CAST('Alice' AS TEXT) AS "name",
+  pg_catalog."varchar"(CAST('Alice' AS VARCHAR), 24, false) AS "name",
+  (('t') AND TRUE) AS "active",
   CAST('2024-01-01' AS TIMESTAMP) AS "created_at"
 ```
 

@@ -31,10 +31,10 @@ final class NativeCastTarget
     public static function decimal(string $nativeType): string
     {
         $upper = strtoupper($nativeType);
-        if (preg_match('/(?:DECIMAL|NUMERIC)\((\d+),(\d+)\)/', $upper, $matches) === 1) {
+        if (preg_match('/(?:DECIMAL|NUMERIC)\s*\(\s*(\d+)\s*,\s*(-?\d+)\s*\)/', $upper, $matches) === 1) {
             return "NUMERIC({$matches[1]},{$matches[2]})";
         }
-        if (preg_match('/(?:DECIMAL|NUMERIC)\((\d+)\)/', $upper, $matches) === 1) {
+        if (preg_match('/(?:DECIMAL|NUMERIC)\s*\(\s*(\d+)\s*\)/', $upper, $matches) === 1) {
             return "NUMERIC({$matches[1]},0)";
         }
 
@@ -42,19 +42,45 @@ final class NativeCastTarget
     }
 
     /**
-     * Preserves VARCHAR bounds and falls back to TEXT for other strings.
+     * Preserves the kind and length of a character type.
+     *
+     * `CHAR` and `CHARACTER` without a length are `CHAR(1)`, as PostgreSQL reads them; `BPCHAR` without a
+     * length is blank-padded character data of any length. `NAME` stays `NAME`. Any other name is `TEXT`.
+     *
+     * @example Keep the blank padding of a fixed-length column
+     *     \ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::string('character(10)') // => 'CHAR(10)'
+     *     \ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::string('character varying(20)') // => 'VARCHAR(20)'
      */
     public static function string(string $nativeType): string
     {
-        $upper = strtoupper($nativeType);
-        if (preg_match('/VARCHAR\((\d+)\)/', $upper, $matches) === 1) {
-            return "VARCHAR({$matches[1]})";
-        }
+        $upper = strtoupper(trim($nativeType));
+        $length = preg_match('/\(\s*(\d+)\s*\)/', $upper, $matches) === 1 ? $matches[1] : null;
+        $base = (string) preg_replace('/\s+/', ' ', trim((string) preg_replace('/\(.*\)/', '', $upper)));
 
-        if ($upper === 'VARCHAR' || $upper === 'CHARACTER VARYING') {
-            return 'VARCHAR';
-        }
+        return match ($base) {
+            'VARCHAR', 'CHARACTER VARYING', 'CHAR VARYING' => $length === null ? 'VARCHAR' : "VARCHAR($length)",
+            'CHAR', 'CHARACTER' => 'CHAR(' . ($length ?? '1') . ')',
+            'BPCHAR' => $length === null ? 'BPCHAR' : "CHAR($length)",
+            'NAME' => 'NAME',
+            default => 'TEXT',
+        };
+    }
 
-        return 'TEXT';
+    /**
+     * Preserves the precision and the time zone of a time or timestamp type.
+     *
+     * @param string $base `TIME` or `TIMESTAMP`
+     *
+     * @example Keep the time zone and the precision
+     *     \ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::temporal('timestamptz(3)', 'TIMESTAMP') // => 'TIMESTAMP(3) WITH TIME ZONE'
+     *     \ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::temporal('time without time zone', 'TIME') // => 'TIME'
+     */
+    public static function temporal(string $nativeType, string $base): string
+    {
+        $upper = (string) preg_replace('/\s+/', ' ', strtoupper(trim($nativeType)));
+        $precision = preg_match('/\(\s*(\d+)\s*\)/', $upper, $matches) === 1 ? "({$matches[1]})" : '';
+        $zoned = str_contains($upper, 'WITH TIME ZONE') || preg_match('/^TIME(?:STAMP)?TZ\b/', $upper) === 1;
+
+        return $base . $precision . ($zoned ? ' WITH TIME ZONE' : '');
     }
 }

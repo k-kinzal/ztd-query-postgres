@@ -22,8 +22,8 @@ final class InsertProjectionTest extends TestCase
         $select = $projection->of($insert, SourceText::of($statement), $sql);
 
         self::assertSame(
-            'SELECT CAST(1 AS INTEGER) AS "id", CAST(\'a\' AS TEXT) AS "name", CAST(COALESCE(NULLIF(CAST($1 AS TEXT), \'\'), \'false\') AS BOOLEAN) AS "flag"'
-            . ' UNION ALL SELECT CAST(2 AS INTEGER) AS "id", CAST(\'anon\' AS TEXT) AS "name", CAST(true AS BOOLEAN) AS "flag"',
+            'SELECT CAST(1 AS INTEGER) AS "id", CAST(\'a\' AS TEXT) AS "name", (($1) AND TRUE) AS "flag"'
+            . ' UNION ALL SELECT CAST(2 AS INTEGER) AS "id", CAST(\'anon\' AS TEXT) AS "name", ((true) AND TRUE) AS "flag"',
             $select->select,
         );
     }
@@ -43,26 +43,28 @@ final class InsertProjectionTest extends TestCase
     {
         [$projection] = Projections::insert("INSERT INTO users (name) VALUES ('a')");
 
-        self::assertSame('SELECT CAST(1 AS INTEGER) AS "id", CAST(\'anon\' AS TEXT) AS "name", CAST(NULL AS BOOLEAN) AS "flag"', $projection->row([], 'users', ['id', 'name', 'flag']));
+        self::assertSame('SELECT CAST(1 AS INTEGER) AS "id", CAST(\'anon\' AS TEXT) AS "name", ((NULL) AND TRUE) AS "flag"', $projection->row([], 'users', ['id', 'name', 'flag'], ''));
     }
 
     public function testFromQueryNumbersTheColumnsOfTheQuery(): void
     {
-        $sql = 'INSERT INTO users (name) SELECT name FROM users';
+        $sql = "INSERT INTO users (name, flag) SELECT name, 't' FROM users";
         [$projection, $insert, $statement] = Projections::insert($sql);
 
-        $select = $projection->fromQuery($insert, SourceText::of($statement), 'users', ['id', 'name', 'flag'], ['name'], $sql);
+        $select = $projection->fromQuery($insert, SourceText::of($statement), 'users', ['id', 'name', 'flag'], ['name', 'flag'], $sql);
 
-        self::assertSame('SELECT 1 + ROW_NUMBER() OVER () - 1 AS "id", "__ztd_insert_0" AS "name", NULL AS "flag" FROM "__ztd_insert_source"', $select->select);
-        self::assertSame(['"__ztd_insert_source" ("__ztd_insert_0") AS (SELECT name FROM users)'], $select->ctes);
+        self::assertSame('SELECT CAST(1 + ROW_NUMBER() OVER () - 1 AS INTEGER) AS "id", CAST("__ztd_insert_0" AS TEXT) AS "name", CAST("__ztd_insert_1" AS BOOLEAN) AS "flag" FROM "__ztd_insert_source"', $select->select);
+        self::assertSame(['"__ztd_insert_source" ("__ztd_insert_0", "__ztd_insert_1") AS (SELECT name, \'t\' FROM users)'], $select->ctes);
     }
 
-    public function testCastCastsToTheColumnType(): void
+    public function testOfRefusesABooleanWrittenToAnIntegerColumn(): void
     {
-        [$projection] = Projections::insert("INSERT INTO users (name) VALUES ('a')");
+        $sql = 'INSERT INTO users (id, flag) VALUES (TRUE, FALSE)';
+        [$projection, $insert, $statement] = Projections::insert($sql);
 
-        self::assertSame("CAST('a' AS TEXT)", $projection->cast("'a'", false, 'users', 'name'));
-        self::assertSame("'a'", $projection->cast("'a'", false, 'users', 'missing'));
-        self::assertSame("CAST(COALESCE(NULLIF(CAST(\$1 AS TEXT), ''), 'false') AS BOOLEAN)", $projection->cast('$1', true, 'users', 'flag'));
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('column "id" is of type integer but expression is of type boolean');
+
+        $projection->of($insert, SourceText::of($statement), $sql);
     }
 }
