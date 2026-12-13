@@ -29,6 +29,9 @@ final class PgSqlValueRenderer implements ValueRenderer
 
     /**
      * Renders a shadow value as a PostgreSQL literal, optionally using its declared type.
+     *
+     * A null of a declared type is cast to it: PostgreSQL reads an uncast NULL in a CTE as text, so a column whose
+     * rows all hold NULL would otherwise compare as text with the values of its type.
      * @throws RuntimeException
      *
      * @visibility public
@@ -36,11 +39,12 @@ final class PgSqlValueRenderer implements ValueRenderer
      *     $renderer = new \ZtdQuery\Platform\Postgres\Sql\Value\PgSqlValueRenderer();
      *     $renderer->renderValue("O'Reilly") // => "CAST('O''Reilly' AS TEXT)"
      *     $renderer->renderValue(null) // => 'NULL'
+     *     $renderer->renderValue(null, new \ZtdQuery\Schema\ColumnDeclaration(\ZtdQuery\Schema\ColumnTypeFamily::INTEGER, 'INTEGER')) // => 'CAST(NULL AS INTEGER)'
      */
     public function renderValue(mixed $value, ?ColumnDeclaration $type = null): string
     {
         if ($value === null) {
-            return 'NULL';
+            return $type === null ? 'NULL' : $this->castRenderer->renderNullCast($type);
         }
 
         $text = new LiteralText();

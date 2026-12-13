@@ -31,6 +31,14 @@ final class PgSqlValueRendererTest extends TestCase
         );
     }
 
+    public function testRenderValueCastsANullToItsDeclaredType(): void
+    {
+        $renderer = new PgSqlValueRenderer();
+
+        self::assertSame('CAST(NULL AS INTEGER)', $renderer->renderValue(null, new ColumnDeclaration(ColumnTypeFamily::INTEGER, 'INTEGER')));
+        self::assertSame('NULL', $renderer->renderValue(null));
+    }
+
     public function testBigIntRetainsNativeWidth(): void
     {
         $renderer = new PgSqlValueRenderer();
