@@ -197,21 +197,42 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
     }
 
     /**
-     * Refuses a statement as PostgreSQL refuses a row breaking a CHECK constraint: SQLSTATE 23514 naming the
-     * relation and the constraint.
+     * Asks PostgreSQL to write each column of the row as it writes it in the `DETAIL` of a refusal: the text of the
+     * type's output function, or NULL.
      *
      * {@inheritDoc}
      */
-    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered): SimulationException
+    public function failingRowQuery(string $tableName, array $columns): string
+    {
+        $quoter = new PgSqlIdentifierQuoter();
+        $values = [];
+        foreach ($columns as $index => $column) {
+            $values[] = sprintf("CASE WHEN num_nulls(%1\$s) = 1 THEN NULL ELSE format('%%s', %1\$s) END AS v%2\$d", $quoter->quote($column), $index);
+        }
+
+        return $this->rewrite(sprintf('SELECT %s FROM %s', implode(', ', $values), $quoter->quote($tableName)))->sql();
+    }
+
+    /**
+     * Refuses a statement as PostgreSQL refuses a row breaking a CHECK constraint: SQLSTATE 23514 naming the
+     * relation and the constraint, with the `DETAIL` line describing the row.
+     *
+     * PostgreSQL writes NULL as `null` and cuts a value longer than 64 bytes at a character boundary, adding `...`.
+     *
+     * {@inheritDoc}
+     */
+    public function checkViolation(string $sql, string $tableName, CheckConstraint $check, bool $altered, ?array $failingRow = null): SimulationException
     {
         $name = $check->name ?? $tableName . '_check';
+        $message = sprintf('new row for relation "%s" violates check constraint "%s"', $tableName, $name);
+        if ($failingRow !== null) {
+            $values = array_map(
+                static fn (?string $value): string => $value === null ? 'null' : (strlen($value) <= 64 ? $value : mb_strcut($value, 0, 64, 'UTF-8') . '...'),
+                $failingRow,
+            );
+            $message .= sprintf("\nDETAIL:  Failing row contains (%s).", implode(', ', $values));
+        }
 
-        return new CheckViolationException(
-            $sql,
-            $tableName,
-            $name,
-            sprintf('new row for relation "%s" violates check constraint "%s"', $tableName, $name),
-            '23514',
-        );
+        return new CheckViolationException($sql, $tableName, $name, $message, '23514');
     }
 }
