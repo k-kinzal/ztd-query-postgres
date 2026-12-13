@@ -28,13 +28,13 @@ use ZtdQuery\Shadow\ShadowStore;
 final class AnalyzedSql
 {
     /**
-     * Returns the analysis of one statement without a session.
+     * Returns the analysis of one statement without a session, read with a grammar release, the latest when null.
      *
      * @throws LogicException When the SQL is not one PostgreSQL statement.
      */
-    public static function statement(string $sql): Statement
+    public static function statement(string $sql, ?string $grammarVersion = null): Statement
     {
-        return (new PgSqlStatementAnalyzer())->analyze($sql) ?? throw new LogicException('Not one PostgreSQL statement: ' . $sql);
+        return (new PgSqlStatementAnalyzer($grammarVersion))->analyze($sql) ?? throw new LogicException('Not one PostgreSQL statement: ' . $sql);
     }
 
     /**

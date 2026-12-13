@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite\Projection;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Tests\Fake\Projections;
 use ZtdQuery\Exception\UnsupportedSqlException;
@@ -14,10 +15,12 @@ use ZtdQuery\Platform\Postgres\Sql\Analysis\SourceText;
 #[CoversClass(MergeProjection::class)]
 final class MergeProjectionTest extends TestCase
 {
-    public function testOfSelectsTheRowsTheTargetHoldsAfterTheMerge(): void
+    #[TestWith(['pg-16.6'])]
+    #[TestWith(['pg-17.2'])]
+    public function testOfSelectsTheRowsTheTargetHoldsAfterTheMerge(string $grammar): void
     {
         $merge = 'MERGE INTO users t USING src s ON t.id = s.id WHEN MATCHED AND s.gone THEN DELETE WHEN MATCHED THEN UPDATE SET name = s.name WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)';
-        [$projection, $clause, $statement] = Projections::merge($merge);
+        [$projection, $clause, $statement] = Projections::merge($merge, $grammar);
 
         $select = $projection->of($clause, SourceText::of($statement), $merge);
 

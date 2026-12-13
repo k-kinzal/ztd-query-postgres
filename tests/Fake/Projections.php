@@ -59,10 +59,10 @@ final class Projections
      *
      * @return array{MergeProjection, MergeClause, Statement}
      */
-    public static function merge(string $sql): array
+    public static function merge(string $sql, ?string $grammarVersion = null): array
     {
         $relations = new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id', 'name'], 'columnTypes' => [], 'columnDefaults' => ['name' => "'anon'"]]]);
-        $statement = AnalyzedSql::statement($sql);
+        $statement = AnalyzedSql::statement($sql, $grammarVersion);
         $merge = $statement->writeClauses()[0];
         if (!$merge instanceof MergeClause) {
             throw new LogicException('Not a MERGE: ' . $sql);
