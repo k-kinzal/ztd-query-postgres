@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace ZtdQuery\Platform\Postgres\Rewrite;
 
 use ZtdQuery\Exception\Constraint\CheckViolationException;
+use ZtdQuery\Exception\Database\DatabaseError;
+use ZtdQuery\Exception\Database\ErrorDialect;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\SimulationException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\CastRenderer;
+use ZtdQuery\Platform\Postgres\Rewrite\Error\PgSqlErrors;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PdoPlaceholders;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\PgSqlStatementAnalyzer;
 use ZtdQuery\Platform\Postgres\Sql\PgSqlIdentifierQuoter;
@@ -41,9 +44,10 @@ use ZtdQuery\Sql\TransactionStatement;
  *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
  *     $rewriter->rewrite('SELECT 1')->sql() // => 'SELECT 1'
  */
-final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect
+final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckConstraintDialect, ErrorDialect
 {
     private PgSqlStatementAnalyzer $analyzer;
+    private PgSqlErrors $errors;
     private StatementRewriter $statements;
     private ShadowIdentityAllocator $identities;
 
@@ -59,6 +63,7 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
         ?CastRenderer $castRenderer = null,
     ) {
         $this->analyzer = $analyzer ?? new PgSqlStatementAnalyzer();
+        $this->errors = new PgSqlErrors($registry);
         $this->identities = new ShadowIdentityAllocator();
         $this->statements = new StatementRewriter(
             $this->analyzer,
@@ -234,5 +239,38 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
         }
 
         return new CheckViolationException($sql, $tableName, $name, $message, '23514');
+    }
+
+    /**
+     * Words a refusal as PostgreSQL words the error it reports for the same statement.
+     *
+     * {@inheritDoc}
+     *
+     * @visibility public
+     * @example Word a repeated key as PostgreSQL's SQLSTATE 23505
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
+     *     $error = $rewriter->refusal(new \ZtdQuery\Exception\DuplicateKeyException('INSERT INTO t VALUES (1)', 't', 'PRIMARY', ['id' => 1]));
+     *     $error?->sqlState // => '23505'
+     *     $error?->message // => 'duplicate key value violates unique constraint "t_pkey"'
+     *     $error?->detail // => 'Key (id)=(1) already exists.'
+     */
+    public function refusal(SimulationException $refusal): ?DatabaseError
+    {
+        return $this->errors->refusal($refusal);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * ZTD makes PostgreSQL fail no rewritten statement in its place, so no failure stands for a refusal.
+     *
+     * @visibility public
+     * @example No PostgreSQL error stands for a refusal
+     *     $rewriter = new \ZtdQuery\Platform\Postgres\Rewrite\PgSqlRewriter(new \ZtdQuery\Shadow\ShadowStore(), new \ZtdQuery\Schema\TableDefinitionRegistry(), new \ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser());
+     *     $rewriter->raisedRefusal('column "x" does not exist') // => null
+     */
+    public function raisedRefusal(string $message): ?DatabaseError
+    {
+        return $this->errors->raisedRefusal($message);
     }
 }

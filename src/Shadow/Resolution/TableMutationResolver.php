@@ -6,7 +6,9 @@ namespace ZtdQuery\Platform\Postgres\Shadow\Resolution;
 
 use SqlSemantics\Platform\PostgreSql\Statement;
 use SqlSemantics\Schema\SchemaEffect;
+use ZtdQuery\Exception\Database\DatabaseError;
 use ZtdQuery\Exception\InvalidStatementException;
+use ZtdQuery\Exception\TableAlreadyExistsException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Shadow\Mutation\Table\MultiDropTableMutation;
@@ -44,6 +46,7 @@ final class TableMutationResolver
      * Resolves a `CREATE TABLE`.
      *
      * @throws InvalidStatementException When two CHECK constraints share a name
+     * @throws TableAlreadyExistsException When the table exists and the statement does not say IF NOT EXISTS
      * @throws UnknownSchemaException
      * @throws UnsupportedSqlException
      */
@@ -51,7 +54,7 @@ final class TableMutationResolver
     {
         $tableName = $effect->target->name;
         if (!$effect->conditional && $this->registry->has($tableName)) {
-            throw new UnsupportedSqlException($sql, 'Table already exists');
+            throw new TableAlreadyExistsException($sql, $tableName);
         }
         $declaration = $effect->declaration;
         $parent = (new PartitionClauses())->parent($statement);
@@ -90,7 +93,9 @@ final class TableMutationResolver
         $names = array_map(static fn ($check): string => $check->name ?? '', $definition->checkConstraints);
         $repeated = array_values(array_diff_key($names, array_unique($names)));
         if ($repeated !== []) {
-            throw new InvalidStatementException($sql, 'duplicate_check_constraint', sprintf('check constraint "%s" already exists', $repeated[0]));
+            $refusal = sprintf('check constraint "%s" already exists', $repeated[0]);
+
+            throw new InvalidStatementException($sql, 'duplicate_check_constraint', $refusal, new DatabaseError('42710', null, $refusal));
         }
 
         return new CreateTableMutation($tableName, $definition, $this->registry, $sql, $effect->conditional);

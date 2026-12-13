@@ -803,7 +803,7 @@ A table dropped in the session is gone for the session, whatever the physical da
 
 | Operation | Detection | Behavior |
 |-----------|-----------|----------|
-| CREATE TABLE existing_table | ZTD | `UnsupportedSqlException` (Table already exists) |
+| CREATE TABLE existing_table | ZTD | `TableAlreadyExistsException` |
 | CREATE TABLE IF NOT EXISTS | ZTD | No action (table already exists) |
 
 ### Data Type Errors

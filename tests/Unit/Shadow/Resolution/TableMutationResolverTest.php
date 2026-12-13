@@ -22,6 +22,7 @@ use ZtdQuery\Shadow\ShadowStore;
 #[CoversClass(TableMutationResolver::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Platform\Postgres\Schema\Create\CheckConstraints::class)]
+#[\PHPUnit\Framework\Attributes\UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class TableMutationResolverTest extends TestCase
 {
     public function testResolveCreateTableReadsEachFormOfCreateTable(): void
@@ -37,8 +38,8 @@ final class TableMutationResolverTest extends TestCase
         self::assertInstanceOf(CreateTableLikeMutation::class, $create('CREATE TABLE t (LIKE users)'));
         self::assertInstanceOf(CreateTableAsSelectMutation::class, $create('CREATE TABLE t AS SELECT id FROM users'));
 
-        $this->expectException(UnsupportedSqlException::class);
-        $this->expectExceptionMessage('Table already exists');
+        $this->expectException(\ZtdQuery\Exception\TableAlreadyExistsException::class);
+        $this->expectExceptionMessage("Table 'users' already exists.");
         $create('CREATE TABLE users (id INT)');
     }
 

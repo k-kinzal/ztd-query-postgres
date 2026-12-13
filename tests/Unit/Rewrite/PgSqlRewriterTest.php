@@ -57,6 +57,9 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Rewrite\FirstBrokenCheckSelect::class)]
 #[UsesClass(\ZtdQuery\Schema\CheckConstraint::class)]
 #[UsesClass(\ZtdQuery\Exception\Constraint\CheckViolationException::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Error\PgSqlErrors::class)]
+#[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
+#[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
 final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void
@@ -1517,6 +1520,22 @@ final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
         self::assertSame('new row for relation "t" violates check constraint "t_qty_check"', $refusal->getMessage());
         self::assertSame('23514', $refusal->getSqlState());
         self::assertNull($refusal->getDriverErrorCode());
+    }
+
+    public function testRefusalWordsARefusalAsPostgreSqlWordsTheSameError(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        $error = $rewriter->refusal(new \ZtdQuery\Exception\TableAlreadyExistsException('CREATE TABLE t (id INT)', 't'));
+
+        self::assertEquals(new \ZtdQuery\Exception\Database\DatabaseError('42P07', null, 'relation "t" already exists'), $error);
+    }
+
+    public function testRaisedRefusalIsNullForEveryMessage(): void
+    {
+        $rewriter = new PgSqlRewriter(new ShadowStore(), new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        self::assertNull($rewriter->raisedRefusal('column "x" does not exist'));
     }
 
     public function testCheckViolationDescribesTheRowAsPostgreSqlDoes(): void
