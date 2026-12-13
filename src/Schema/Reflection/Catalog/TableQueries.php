@@ -111,8 +111,12 @@ final class TableQueries
         return $this->connection->query(
             'SELECT fk.constraint_name, fk.column_name, '
             . 'pk.table_name AS foreign_table_name, pk.column_name AS foreign_column_name, '
-            . 'rc.update_rule, rc.delete_rule '
+            . 'rc.update_rule, rc.delete_rule, tc.initially_deferred '
             . 'FROM information_schema.referential_constraints rc '
+            . 'JOIN information_schema.table_constraints tc '
+            . '  ON tc.constraint_catalog = rc.constraint_catalog '
+            . '  AND tc.constraint_schema = rc.constraint_schema '
+            . '  AND tc.constraint_name = rc.constraint_name '
             . 'JOIN information_schema.key_column_usage fk '
             . '  ON fk.constraint_catalog = rc.constraint_catalog '
             . '  AND fk.constraint_schema = rc.constraint_schema '

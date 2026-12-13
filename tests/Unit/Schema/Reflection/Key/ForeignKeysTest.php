@@ -24,4 +24,8 @@ final class ForeignKeysTest extends TestCase
     {
         self::assertSame('CONSTRAINT "fk" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE NO ACTION ON DELETE CASCADE', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Key\ForeignKeys())->render('fk', ['columns' => ['"user_id"'], 'table' => 'users', 'referencedColumns' => ['"id"'], 'onUpdate' => 'NO ACTION', 'onDelete' => 'CASCADE']));
     }
+    public function testRenderDeclaresADeferredKeyDeferrableInitiallyDeferred(): void
+    {
+        self::assertSame('CONSTRAINT "fk" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON UPDATE NO ACTION ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED', (new \ZtdQuery\Platform\Postgres\Schema\Reflection\Key\ForeignKeys())->render('fk', ['columns' => ['"user_id"'], 'table' => 'users', 'referencedColumns' => ['"id"'], 'onUpdate' => 'NO ACTION', 'onDelete' => 'NO ACTION', 'deferred' => true]));
+    }
 }

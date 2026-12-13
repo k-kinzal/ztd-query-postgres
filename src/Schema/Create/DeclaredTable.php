@@ -151,6 +151,7 @@ final class DeclaredTable
                 $constraint->referencedColumns,
                 self::action($constraint->onDelete),
                 self::action($constraint->onUpdate),
+                $constraint->deferrable && $constraint->initiallyDeferred,
             );
         }
 

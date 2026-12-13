@@ -13,9 +13,13 @@ final class ForeignKeyRow
 {
     /**
      * Validates the string fields used to reconstruct a foreign-key constraint.
+     *
+     * The constraint is deferred when the catalog says it is `INITIALLY DEFERRED`, which PostgreSQL allows only of
+     * a `DEFERRABLE` one.
+     *
      * @template T
      * @param array<string, T> $foreignKeyRow
-     * @return array{name: string, column: string, table: string, referencedColumn: string, onUpdate: string, onDelete: string}|null
+     * @return array{name: string, column: string, table: string, referencedColumn: string, onUpdate: string, onDelete: string, deferred: bool}|null
      */
     public function parse(array $foreignKeyRow): ?array
     {
@@ -34,6 +38,14 @@ final class ForeignKeyRow
         ) {
             return null;
         }
-        return ['name' => $constraintName, 'column' => $columnName, 'table' => $foreignTable, 'referencedColumn' => $foreignColumn, 'onUpdate' => $onUpdate, 'onDelete' => $onDelete];
+        return [
+            'name' => $constraintName,
+            'column' => $columnName,
+            'table' => $foreignTable,
+            'referencedColumn' => $foreignColumn,
+            'onUpdate' => $onUpdate,
+            'onDelete' => $onDelete,
+            'deferred' => ($foreignKeyRow['initially_deferred'] ?? null) === 'YES',
+        ];
     }
 }

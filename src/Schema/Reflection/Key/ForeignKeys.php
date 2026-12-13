@@ -23,7 +23,7 @@ final class ForeignKeys
             return [];
         }
         /**
-         * @var array<string, array{columns: list<string>, table: string, referencedColumns: list<string>, onUpdate: string, onDelete: string}> $keys
+         * @var array<string, array{columns: list<string>, table: string, referencedColumns: list<string>, onUpdate: string, onDelete: string, deferred?: bool}> $keys
          */
         $keys = [];
         foreach ($statement->fetchAll() as $row) {
@@ -33,7 +33,7 @@ final class ForeignKeys
             }
             $name = $key['name'];
             if (!isset($keys[$name])) {
-                $keys[$name] = ['columns' => [], 'table' => $key['table'], 'referencedColumns' => [], 'onUpdate' => $key['onUpdate'], 'onDelete' => $key['onDelete']];
+                $keys[$name] = ['columns' => [], 'table' => $key['table'], 'referencedColumns' => [], 'onUpdate' => $key['onUpdate'], 'onDelete' => $key['onDelete'], 'deferred' => $key['deferred']];
             }
             $keys[$name]['columns'][] = '"' . $key['column'] . '"';
             $keys[$name]['referencedColumns'][] = '"' . $key['referencedColumn'] . '"';
@@ -46,8 +46,8 @@ final class ForeignKeys
     }
 
     /**
-     * Renders a validated composite foreign-key constraint and its actions.
-     * @param array{columns: list<string>, table: string, referencedColumns: list<string>, onUpdate: string, onDelete: string} $foreignKey
+     * Renders a validated composite foreign-key constraint, its actions, and whether it is checked at commit.
+     * @param array{columns: list<string>, table: string, referencedColumns: list<string>, onUpdate: string, onDelete: string, deferred?: bool} $foreignKey
      */
     public function render(string $constraintName, array $foreignKey): string
     {
@@ -55,6 +55,7 @@ final class ForeignKeys
             . implode(', ', $foreignKey['columns']) . ') REFERENCES "'
             . $foreignKey['table'] . '" (' . implode(', ', $foreignKey['referencedColumns']) . ')'
             . ' ON UPDATE ' . $foreignKey['onUpdate']
-            . ' ON DELETE ' . $foreignKey['onDelete'];
+            . ' ON DELETE ' . $foreignKey['onDelete']
+            . (($foreignKey['deferred'] ?? false) ? ' DEFERRABLE INITIALLY DEFERRED' : '');
     }
 }

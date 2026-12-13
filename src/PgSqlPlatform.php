@@ -6,6 +6,7 @@ namespace ZtdQuery\Platform\Postgres;
 
 use ZtdQuery\Connection\ConnectionInterface;
 use ZtdQuery\Platform;
+use ZtdQuery\Platform\AbortingTransactions;
 use ZtdQuery\Platform\CopySupport;
 use ZtdQuery\Platform\ParameterBindingCompiler;
 use ZtdQuery\Platform\Postgres\Connection\Copy\PgSqlCopySupport;
@@ -32,7 +33,7 @@ use ZtdQuery\Shadow\ShadowStore;
  *     $platform = new \ZtdQuery\Platform\Postgres\PgSqlPlatform();
  *     $platform instanceof \ZtdQuery\Platform // => true
  */
-final class PgSqlPlatform implements Platform
+final class PgSqlPlatform implements Platform, AbortingTransactions
 {
     private ?PgSqlStatementAnalyzer $analyzer = null;
 
