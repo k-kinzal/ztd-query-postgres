@@ -90,7 +90,7 @@ final class StatementRewriter
                 $validator->assertNoMissingTable($statement, $originalSql);
             }
 
-            throw new UnsupportedSqlException($originalSql, 'Statement type not supported');
+            throw UnsupportedSqlException::notSimulated($originalSql);
         }
         if ($kind === QueryKind::SKIPPED) {
             return new RewritePlan($stmtSql, QueryKind::SKIPPED);
