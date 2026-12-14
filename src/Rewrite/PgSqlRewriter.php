@@ -29,6 +29,7 @@ use ZtdQuery\Rewrite\SqlRewriter;
 use ZtdQuery\Schema\CheckConstraint;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Schema\ViewDefinitionSet;
+use ZtdQuery\Shadow\Row\GeneratedKeys;
 use ZtdQuery\Shadow\ShadowStore;
 use ZtdQuery\Sql\TransactionStatement;
 
@@ -166,9 +167,9 @@ final class PgSqlRewriter implements SqlRewriter, RewriteStateCommitter, CheckCo
      *     $rewriter->commitRewriteState();
      *     str_contains($rewriter->rewrite("INSERT INTO users (name) VALUES ('Bob')")->sql(), 'CAST(2 AS INTEGER) AS "id"') // => true
      */
-    public function commitRewriteState(): void
+    public function commitRewriteState(GeneratedKeys $generated = new GeneratedKeys()): void
     {
-        $this->identities->commitProjection();
+        $this->identities->commitProjection($generated);
     }
 
     /**
