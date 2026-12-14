@@ -74,7 +74,7 @@ final class ColumnDefinitionSql
         $generationExpression = $col['generation_expression'] ?? null;
         if (($col['is_generated'] ?? 'NEVER') === 'ALWAYS'
             && is_string($generationExpression)
-            && trim($generationExpression) !== ''
+            && trim($generationExpression, " \n\r\t\v\x00") !== ''
         ) {
             $def .= ' GENERATED ALWAYS AS (' . $generationExpression . ') STORED';
         } elseif (($col['is_identity'] ?? 'NO') === 'YES') {

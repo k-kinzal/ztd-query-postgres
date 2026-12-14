@@ -87,7 +87,7 @@ final class PgSqlStatementAnalyzer
         try {
             $pieces = $this->semantics->split($sql);
         } catch (AnalysisException) {
-            return trim($sql) === '' ? [] : [$sql];
+            return trim($sql, " \n\r\t\v\x00") === '' ? [] : [$sql];
         }
         $statements = [];
         foreach ($pieces as $piece) {
@@ -113,7 +113,7 @@ final class PgSqlStatementAnalyzer
         try {
             return (new StatementText($this->semantics->inspect($piece)))->body() !== null;
         } catch (AnalysisException) {
-            return trim($piece) !== '';
+            return trim($piece, " \n\r\t\v\x00") !== '';
         }
     }
 }

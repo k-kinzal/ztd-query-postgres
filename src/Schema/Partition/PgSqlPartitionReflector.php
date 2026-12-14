@@ -51,7 +51,7 @@ final class PgSqlPartitionReflector
                     || !is_string($parentTable)
                     || $parentTable === ''
                     || !is_string($predicate)
-                    || trim($predicate) === ''
+                    || trim($predicate, " \n\r\t\v\x00") === ''
                 ) {
                     continue;
                 }

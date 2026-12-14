@@ -19,7 +19,7 @@ final class CastTypeMapper
      */
     public function map(ColumnDeclaration $type): string
     {
-        $nativeType = trim($type->nativeType);
+        $nativeType = trim($type->nativeType, " \n\r\t\v\x00");
         if (str_ends_with($nativeType, '[]')) {
             return $nativeType;
         }

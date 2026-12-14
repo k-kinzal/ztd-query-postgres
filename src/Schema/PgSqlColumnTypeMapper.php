@@ -17,7 +17,7 @@ final class PgSqlColumnTypeMapper
      */
     public function map(string $nativeType): ColumnDeclaration
     {
-        $normalized = strtoupper(trim($nativeType));
+        $normalized = strtoupper(trim($nativeType, " \n\r\t\v\x00"));
         $parameterOffset = strpos($normalized, '(');
         $withoutParameters = $parameterOffset === false
             ? $normalized

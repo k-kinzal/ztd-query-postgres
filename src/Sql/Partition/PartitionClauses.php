@@ -58,7 +58,7 @@ final class PartitionClauses
     {
         $create = (new StatementTokens($statement))->statementNode();
         $names = $create === null ? [] : self::children($create, 'qualified_name');
-        if (!isset($names[1]) || $create?->name !== 'CreateStmt') {
+        if (!isset($names[1]) || $create->name !== 'CreateStmt') {
             return null;
         }
         $span = StatementTokens::span($names[1]);

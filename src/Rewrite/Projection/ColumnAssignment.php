@@ -59,7 +59,7 @@ final class ColumnAssignment
             throw new InvalidStatementException($sql, 'datatype_mismatch', sprintf(
                 'column "%s" is of type %s but expression is of type %s',
                 $column,
-                strtolower(str_ends_with(trim($type->nativeType), ']') ? trim($type->nativeType) : (new CastTypeMapper())->map($type)),
+                strtolower(str_ends_with(trim($type->nativeType, " \n\r\t\v\x00"), ']') ? trim($type->nativeType, " \n\r\t\v\x00") : (new CastTypeMapper())->map($type)),
                 $literal,
             ));
         }
@@ -115,7 +115,7 @@ final class ColumnAssignment
      */
     public function assignable(string $literal, ColumnDeclaration $type): bool
     {
-        if (str_ends_with(trim($type->nativeType), ']')) {
+        if (str_ends_with(trim($type->nativeType, " \n\r\t\v\x00"), ']')) {
             return false;
         }
 

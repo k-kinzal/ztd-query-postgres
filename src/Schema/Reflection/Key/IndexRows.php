@@ -46,7 +46,7 @@ final class IndexRows
             $this->invalidIndexes[$constraintName] = $constraintName;
             return;
         }
-        if (!is_string($predicate) || trim($predicate) === '') {
+        if (!is_string($predicate) || trim($predicate, " \n\r\t\v\x00") === '') {
             $this->uniqueConstraints[$constraintName][] = '"' . $colName . '"';
 
             return;

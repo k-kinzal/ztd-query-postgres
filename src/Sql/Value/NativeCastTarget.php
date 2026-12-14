@@ -53,9 +53,9 @@ final class NativeCastTarget
      */
     public static function string(string $nativeType): string
     {
-        $upper = strtoupper(trim($nativeType));
+        $upper = strtoupper(trim($nativeType, " \n\r\t\v\x00"));
         $length = preg_match('/\(\s*(\d+)\s*\)/', $upper, $matches) === 1 ? $matches[1] : null;
-        $base = (string) preg_replace('/\s+/', ' ', trim((string) preg_replace('/\(.*\)/', '', $upper)));
+        $base = (string) preg_replace('/\s+/', ' ', trim((string) preg_replace('/\(.*\)/', '', $upper), " \n\r\t\v\x00"));
 
         return match ($base) {
             'VARCHAR', 'CHARACTER VARYING', 'CHAR VARYING' => $length === null ? 'VARCHAR' : "VARCHAR($length)",
@@ -77,7 +77,7 @@ final class NativeCastTarget
      */
     public static function temporal(string $nativeType, string $base): string
     {
-        $upper = (string) preg_replace('/\s+/', ' ', strtoupper(trim($nativeType)));
+        $upper = (string) preg_replace('/\s+/', ' ', strtoupper(trim($nativeType, " \n\r\t\v\x00")));
         $precision = preg_match('/\(\s*(\d+)\s*\)/', $upper, $matches) === 1 ? "({$matches[1]})" : '';
         $zoned = str_contains($upper, 'WITH TIME ZONE') || preg_match('/^TIME(?:STAMP)?TZ\b/', $upper) === 1;
 

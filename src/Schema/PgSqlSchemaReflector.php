@@ -118,7 +118,7 @@ final class PgSqlSchemaReflector implements SchemaReflector, ViewReflector
         foreach ($stmt->fetchAll() as $row) {
             $viewName = $row['viewname'] ?? null;
             $query = $row['definition'] ?? null;
-            if (!is_string($viewName) || $viewName === '' || !is_string($query) || trim($query) === '') {
+            if (!is_string($viewName) || $viewName === '' || !is_string($query) || trim($query, " \n\r\t\v\x00") === '') {
                 continue;
             }
             $definitions[$viewName] = (new PgSqlViewDefinitionParser())->fromQuery($query);
