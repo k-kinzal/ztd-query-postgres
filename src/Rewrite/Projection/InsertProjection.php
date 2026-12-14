@@ -22,7 +22,8 @@ use ZtdQuery\Rewrite\ShadowIdentityAllocator;
  *
  * Each row lists every column of the table: the value written for it, or the column's default, or the next
  * identity value, or NULL, converted to the column's type as an assignment converts it (see {@see ColumnAssignment}).
- * `DEFAULT` written as a value is the default.
+ * `DEFAULT` written as a value is the default. Under `OVERRIDING USER VALUE` the values written into identity
+ * columns are dropped, so those columns are numbered as if the INSERT wrote none (see {@see IdentityColumns}).
  *
  * @visibility ZtdQuery\Platform\Postgres
  */
@@ -52,10 +53,11 @@ final class InsertProjection
     /**
      * Returns the select of the inserted rows.
      *
+     * @param list<string> $overridden The columns whose written values the INSERT drops
      * @throws UnsupportedSqlException
      * @throws InvalidStatementException When a value cannot be assigned to its column.
      */
-    public function of(InsertClause $insert, SourceText $source, string $sql): WriteSelect
+    public function of(InsertClause $insert, SourceText $source, string $sql, array $overridden = []): WriteSelect
     {
         $table = $insert->target->name->name;
         $tableColumns = $this->relations->columns($table) ?? $insert->targetColumns;
@@ -65,10 +67,13 @@ final class InsertProjection
         $listed = $insert->targetColumns;
 
         return match ($insert->sourceKind) {
-            InsertSourceKind::Query => $this->fromQuery($insert, $source, $table, $tableColumns, $listed !== [] ? $listed : $tableColumns, $sql),
+            InsertSourceKind::Query => $this->fromQuery($insert, $source, $table, $tableColumns, $listed !== [] ? $listed : $tableColumns, $sql, $overridden),
             InsertSourceKind::DefaultValues => new WriteSelect($this->row([], $table, $tableColumns, $sql)),
             InsertSourceKind::Values => new WriteSelect(implode(' UNION ALL ', array_map(
-                fn ($row): string => $this->row($this->provided($row->valueSpans, $listed, $tableColumns, $source, $table, $sql), $table, $tableColumns, $sql),
+                fn ($row): string => $this->row(array_diff_key(
+                    $this->provided($row->valueSpans, $listed, $tableColumns, $source, $table, $sql),
+                    array_flip($overridden),
+                ), $table, $tableColumns, $sql),
                 $insert->valueRows,
             ))),
             InsertSourceKind::Assignments => throw new UnsupportedSqlException($sql, 'Insert statement has no values to project'),
@@ -141,12 +146,15 @@ final class InsertProjection
     /**
      * Projects `INSERT ... SELECT` through a CTE whose columns are numbered.
      *
+     * A column whose value the INSERT drops reads no field of the query.
+     *
      * @param list<string> $tableColumns
      * @param list<string> $sourceColumns
+     * @param list<string> $overridden The columns whose written values the INSERT drops
      * @throws UnsupportedSqlException
      * @throws InvalidStatementException When a value cannot be assigned to its column.
      */
-    public function fromQuery(InsertClause $insert, SourceText $source, string $table, array $tableColumns, array $sourceColumns, string $sql): WriteSelect
+    public function fromQuery(InsertClause $insert, SourceText $source, string $table, array $tableColumns, array $sourceColumns, string $sql, array $overridden = []): WriteSelect
     {
         if ($insert->querySpan === null) {
             throw new UnsupportedSqlException($sql, 'Failed to extract SELECT from INSERT ... SELECT');
@@ -155,10 +163,11 @@ final class InsertProjection
         $defaults = $relation === null || isset($relation['viewSql']) ? [] : ($relation['columnDefaults'] ?? []);
         $strategies = $relation === null || isset($relation['viewSql']) ? [] : ($relation['identityStrategies'] ?? []);
         $existing = $relation === null || isset($relation['viewSql']) ? [] : $relation['rows'];
-        $starts = $this->identities->allocateSelectStarts($this->relations->storage($table), $strategies, $sourceColumns, $existing);
+        $written = array_filter($sourceColumns, static fn (string $column): bool => !in_array($column, $overridden, true));
+        $starts = $this->identities->allocateSelectStarts($this->relations->storage($table), $strategies, array_values($written), $existing);
         $sourceName = $this->quoter->quote(self::SOURCE);
         $selects = [];
-        foreach ((new InsertSelectProjectionPlanner())->plan($tableColumns, $sourceColumns, $defaults, $starts) as $projection) {
+        foreach ((new InsertSelectProjectionPlanner())->plan($tableColumns, $written, $defaults, $starts) as $projection) {
             $index = $projection->sourceIndex();
             $start = $projection->generatedIdentityStart();
             $expression = match (true) {

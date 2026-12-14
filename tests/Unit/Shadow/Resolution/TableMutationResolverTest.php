@@ -12,6 +12,7 @@ use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Platform\Postgres\Shadow\Mutation\Table\MultiDropTableMutation;
 use ZtdQuery\Platform\Postgres\Shadow\Resolution\TableMutationResolver;
+use ZtdQuery\Schema\Key\IdentityGeneration;
 use ZtdQuery\Schema\TableDefinitionRegistry;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableAsSelectMutation;
 use ZtdQuery\Shadow\Mutation\Table\CreateTableLikeMutation;
@@ -81,6 +82,56 @@ final class TableMutationResolverTest extends TestCase
         self::assertFalse($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING ALL EXCLUDING CONSTRAINTS)')));
         self::assertTrue($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING DEFAULTS INCLUDING CONSTRAINTS EXCLUDING INDEXES)')));
         self::assertFalse($resolver->copiesConstraints(AnalyzedSql::onUsers('CREATE TABLE t (id INT)')));
+    }
+
+    public function testCopiesIdentityFollowsTheLastOptionNamingIt(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        self::assertFalse($resolver->copiesIdentity(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users)')));
+        self::assertTrue($resolver->copiesIdentity(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING IDENTITY)')));
+        self::assertTrue($resolver->copiesIdentity(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING ALL)')));
+        self::assertFalse($resolver->copiesIdentity(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING ALL EXCLUDING IDENTITY)')));
+        self::assertFalse($resolver->copiesIdentity(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING CONSTRAINTS)')));
+    }
+
+    public function testResolveCreateTableCopiesGeneratedAlwaysOnlyWithIncludingIdentity(): void
+    {
+        $registry = new TableDefinitionRegistry();
+        $registry->register('numbered', (new PgSqlSchemaParser())->parse('CREATE TABLE numbered (id INT GENERATED ALWAYS AS IDENTITY, k INT) PARTITION BY RANGE (k)') ?? self::fail());
+        $resolver = new TableMutationResolver($registry, new PgSqlSchemaParser());
+        $create = static function (string $sql) use ($resolver, $registry): void {
+            $statement = AnalyzedSql::against($sql, $registry);
+            $resolver->resolveCreateTable($statement, $statement->schemaEffects()[0], $sql)->apply(new ShadowStore(), []);
+        };
+
+        $create('CREATE TABLE plain (LIKE numbered)');
+        $create('CREATE TABLE kept (LIKE numbered INCLUDING IDENTITY)');
+        $create('CREATE TABLE part PARTITION OF numbered FOR VALUES FROM (0) TO (10)');
+
+        self::assertSame([], $registry->get('plain')?->identityGenerations);
+        self::assertSame(['id' => IdentityGeneration::Always], $registry->get('kept')?->identityGenerations);
+        self::assertSame([], $registry->get('part')?->identityGenerations);
+    }
+
+    public function testLikeCopyKeepsWhatTheOptionsCopy(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new PgSqlSchemaParser());
+        $source = (new PgSqlSchemaParser())->parse('CREATE TABLE s (id INT GENERATED ALWAYS AS IDENTITY CHECK (id > 0))') ?? self::fail();
+
+        $plain = ($resolver->likeCopy(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users)')))($source);
+        $all = ($resolver->likeCopy(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING ALL)')))($source);
+
+        self::assertSame([[], []], [$plain->checkConstraints, $plain->identityGenerations]);
+        self::assertSame([$source->checkConstraints, $source->identityGenerations], [$all->checkConstraints, $all->identityGenerations]);
+    }
+
+    public function testCopiesFollowsTheLastOptionNamingIt(): void
+    {
+        $resolver = new TableMutationResolver(new TableDefinitionRegistry(), new PgSqlSchemaParser());
+
+        self::assertTrue($resolver->copies(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users EXCLUDING ALL INCLUDING DEFAULTS)'), 'DEFAULTS'));
+        self::assertFalse($resolver->copies(AnalyzedSql::onUsers('CREATE TABLE t (LIKE users INCLUDING DEFAULTS EXCLUDING ALL)'), 'DEFAULTS'));
     }
 
     public function testResolveDropTableDropsEachTable(): void

@@ -94,6 +94,8 @@ $pdo = new ZtdPdo($dsn, $user, $password, config: $config);
 
 Unsupported statements are handled as configured by `unsupportedBehavior`.
 
+A write that gives a `GENERATED ALWAYS AS IDENTITY` column a value is refused as PostgreSQL refuses it (SQLSTATE `428C9`), unless an INSERT says `OVERRIDING SYSTEM VALUE`; `OVERRIDING USER VALUE` numbers the identity columns whatever the INSERT writes into them. See [Identity Columns](docs/spec.md#identity-columns).
+
 ZTD reads every statement with the PostgreSQL grammar of the server's major version, and resolves names with the server's search path as it is when the session starts. With PDO, ZTD reads `?` as a placeholder exactly where PDO does: in `prepare()`, and in `query()` when `ATTR_EMULATE_PREPARES` is off. There, write the jsonb operators `?`, `?|` and `?&` as `??`, `??|` and `??&`, as you would without ZTD. In `exec()`, and in `query()` with emulated prepares, write them as PostgreSQL does. The full specification is in [docs/spec.md](docs/spec.md).
 
 ## License

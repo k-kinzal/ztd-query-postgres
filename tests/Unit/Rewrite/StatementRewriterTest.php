@@ -13,7 +13,9 @@ use Tests\Fake\SeededRewriter;
 use ZtdQuery\Exception\InvalidStatementException;
 use ZtdQuery\Exception\UnknownSchemaException;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\Postgres\Rewrite\Projection\IdentityColumns;
 use ZtdQuery\Platform\Postgres\Rewrite\StatementRewriter;
+use ZtdQuery\Platform\Postgres\Schema\PgSqlSchemaParser;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
 use ZtdQuery\Rewrite\AffectedRowsMode;
 use ZtdQuery\Rewrite\QueryKind;
@@ -130,6 +132,43 @@ final class StatementRewriterTest extends TestCase
         $select = $rewriter->insert($statement, $insert, $relations, $source, $sql);
 
         self::assertSame('SELECT CAST(8 AS INTEGER) AS "id", CAST(\'Bo\' AS TEXT) AS "name"', $select->select);
+    }
+
+    public function testWriteRefusesAValueForAGeneratedAlwaysIdentityColumn(): void
+    {
+        [$rewriter, $registry] = SeededRewriter::withUsers();
+        $registry->register('numbered', (new PgSqlSchemaParser())->parse('CREATE TABLE numbered (id INT GENERATED ALWAYS AS IDENTITY, name TEXT)') ?? self::fail());
+        $sql = "INSERT INTO numbered (id, name) VALUES (10, 'a')";
+
+        $this->expectException(InvalidStatementException::class);
+        $this->expectExceptionMessage('cannot insert a non-DEFAULT value into column "id"');
+
+        $rewriter->write(AnalyzedSql::against($sql, $registry), $sql);
+    }
+
+    public function testWriteAcceptsAValueForAGeneratedAlwaysIdentityColumnItOverrides(): void
+    {
+        [$rewriter, $registry] = SeededRewriter::withUsers();
+        $registry->register('numbered', (new PgSqlSchemaParser())->parse('CREATE TABLE numbered (id INT GENERATED ALWAYS AS IDENTITY, name TEXT)') ?? self::fail());
+        $sql = "INSERT INTO numbered (id, name) OVERRIDING SYSTEM VALUE VALUES (10, 'a')";
+
+        self::assertSame(QueryKind::WRITE_SIMULATED, $rewriter->write(AnalyzedSql::against($sql, $registry), $sql)->kind());
+    }
+
+    public function testInsertDropsTheIdentityValuesOverridingUserValueWrites(): void
+    {
+        [$rewriter, $registry] = SeededRewriter::withUsers();
+        $definition = (new PgSqlSchemaParser())->parse('CREATE TABLE numbered (id INT GENERATED ALWAYS AS IDENTITY, name TEXT)') ?? self::fail();
+        $registry->register('numbered', $definition);
+        $sql = "INSERT INTO numbered (id, name) OVERRIDING USER VALUE VALUES (10, 'a')";
+        $statement = AnalyzedSql::against($sql, $registry);
+        $insert = $statement->writeClauses()[0];
+        self::assertInstanceOf(InsertClause::class, $insert);
+        [$relations, , $source] = $rewriter->shadowed($statement);
+
+        $select = $rewriter->insert($statement, $insert, $relations, $source, $sql, IdentityColumns::of($definition));
+
+        self::assertSame('SELECT CAST(1 AS INTEGER) AS "id", CAST(\'a\' AS TEXT) AS "name"', $select->select);
     }
 
     public function testSchemaChangeReadsTheRowsOfCreateTableAsSelect(): void

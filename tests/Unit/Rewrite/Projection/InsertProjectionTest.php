@@ -67,4 +67,29 @@ final class InsertProjectionTest extends TestCase
 
         $projection->of($insert, SourceText::of($statement), $sql);
     }
+
+    public function testOfDropsTheValuesWrittenIntoOverriddenColumns(): void
+    {
+        $sql = "INSERT INTO users (id, name) VALUES (10, 'a'), (DEFAULT, 'b')";
+        [$projection, $insert, $statement] = Projections::insert($sql);
+
+        $select = $projection->of($insert, SourceText::of($statement), $sql, ['id']);
+
+        self::assertSame(
+            'SELECT CAST(1 AS INTEGER) AS "id", CAST(\'a\' AS TEXT) AS "name", ((NULL) AND TRUE) AS "flag"'
+            . ' UNION ALL SELECT CAST(2 AS INTEGER) AS "id", CAST(\'b\' AS TEXT) AS "name", ((NULL) AND TRUE) AS "flag"',
+            $select->select,
+        );
+    }
+
+    public function testFromQueryReadsNoFieldIntoAnOverriddenColumn(): void
+    {
+        $sql = "INSERT INTO users (id, name) SELECT 10, 'a'";
+        [$projection, $insert, $statement] = Projections::insert($sql);
+
+        $select = $projection->of($insert, SourceText::of($statement), $sql, ['id']);
+
+        self::assertSame('SELECT CAST(1 + ROW_NUMBER() OVER () - 1 AS INTEGER) AS "id", CAST("__ztd_insert_1" AS TEXT) AS "name", ((NULL) AND TRUE) AS "flag" FROM "__ztd_insert_source"', $select->select);
+        self::assertSame(['"__ztd_insert_source" ("__ztd_insert_0", "__ztd_insert_1") AS (SELECT 10, \'a\')'], $select->ctes);
+    }
 }

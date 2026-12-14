@@ -7,10 +7,18 @@ namespace Tests\Unit\Rewrite\Projection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use SqlSemantics\Clause\MergeClause;
+use Tests\Fake\AnalyzedSql;
 use Tests\Fake\Projections;
 use ZtdQuery\Exception\UnsupportedSqlException;
+use ZtdQuery\Platform\Postgres\Rewrite\Projection\IdentityColumns;
 use ZtdQuery\Platform\Postgres\Rewrite\Projection\MergeProjection;
+use ZtdQuery\Platform\Postgres\Rewrite\Shadow\ShadowRelations;
 use ZtdQuery\Platform\Postgres\Sql\Analysis\SourceText;
+use ZtdQuery\Platform\Postgres\Sql\Analysis\StatementTokens;
+use ZtdQuery\Rewrite\ShadowIdentityAllocator;
+use ZtdQuery\Schema\Key\IdentityGeneration;
+use ZtdQuery\Schema\Key\IdentityGenerationStrategy;
 
 #[CoversClass(MergeProjection::class)]
 final class MergeProjectionTest extends TestCase
@@ -78,5 +86,20 @@ final class MergeProjectionTest extends TestCase
         $this->expectException(UnsupportedSqlException::class);
 
         $projection->inserted($merge->whenClauses[0], 'users', ['id', 'name'], '"users" AS "t"', 'src s', '(t.id = s.id)', '(TRUE)', SourceText::of($statement), $sql);
+    }
+
+    public function testInsertedNumbersTheIdentityColumnsOverridingUserValueWritesInto(): void
+    {
+        $sql = 'MERGE INTO users t USING src s ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id, name) OVERRIDING USER VALUE VALUES (s.id, s.name)';
+        $statement = AnalyzedSql::statement($sql);
+        $merge = $statement->writeClauses()[0];
+        self::assertInstanceOf(MergeClause::class, $merge);
+        $relations = new ShadowRelations(['users' => ['rows' => [], 'columns' => ['id', 'name'], 'columnTypes' => [], 'identityStrategies' => ['id' => IdentityGenerationStrategy::Sequence]]]);
+        $projection = new MergeProjection($relations, new ShadowIdentityAllocator(), new StatementTokens($statement), new IdentityColumns(['id' => IdentityGeneration::Always]));
+
+        self::assertSame(
+            'SELECT 1 + ROW_NUMBER() OVER () - 1 AS "id", s.name AS "name" FROM src s WHERE NOT EXISTS (SELECT 1 FROM "users" AS "t" WHERE (t.id = s.id)) AND ((TRUE))',
+            $projection->inserted($merge->whenClauses[0], 'users', ['id', 'name'], '"users" AS "t"', 'src s', '(t.id = s.id)', '(TRUE)', SourceText::of($statement), $sql),
+        );
     }
 }

@@ -21,7 +21,8 @@ use ZtdQuery\Rewrite\ShadowIdentityAllocator;
  *
  * A source row takes the first `WHEN` clause whose kind (`MATCHED` or `NOT MATCHED`) and condition fit.
  * The result is the target rows no `UPDATE` or `DELETE` clause takes, the rows `UPDATE` clauses write, and
- * the rows `INSERT` clauses add. `WHEN NOT MATCHED BY SOURCE` is not supported.
+ * the rows `INSERT` clauses add. An `INSERT` clause that says `OVERRIDING USER VALUE` drops the values it writes
+ * into identity columns (see {@see IdentityColumns}). `WHEN NOT MATCHED BY SOURCE` is not supported.
  *
  * @visibility ZtdQuery\Platform\Postgres
  */
@@ -31,11 +32,14 @@ final class MergeProjection
 
     /**
      * Creates the projection of the rows a MERGE changes.
+     *
+     * @param IdentityColumns $identityColumns The identity columns of the target, whose values `OVERRIDING USER VALUE` drops
      */
     public function __construct(
         private ShadowRelations $relations,
         private ShadowIdentityAllocator $identities,
         private StatementTokens $tokens,
+        private IdentityColumns $identityColumns = new IdentityColumns([]),
     ) {
         $this->quoter = new PgSqlIdentifierQuoter();
     }
@@ -157,9 +161,13 @@ final class MergeProjection
         }
         $provided = [];
         $spans = [];
+        $overridden = $this->identityColumns->overridden(IdentityColumns::overriding($this->tokens, $clause->span));
         foreach ($listed as $index => $column) {
             if (!in_array($column, $columns, true)) {
                 throw new UnsupportedSqlException($sql, 'MERGE INSERT references an unknown target column');
+            }
+            if (in_array($column, $overridden, true)) {
+                continue;
             }
             $tokens = $this->tokens->within($clause->valueSpans[$index]);
             if (count($tokens) !== 1 || $tokens[0]->name !== 'DEFAULT') {

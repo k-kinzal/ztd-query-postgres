@@ -135,6 +135,7 @@ final class StatementRewriter
      * Builds the plan of a simulated INSERT, UPDATE, DELETE, MERGE or TRUNCATE.
      *
      * @throws UnsupportedSqlException
+     * @throws InvalidStatementException When PostgreSQL refuses the write, such as a value for a `GENERATED ALWAYS` identity column.
      */
     public function write(Statement $statement, string $sql): RewritePlan
     {
@@ -149,10 +150,11 @@ final class StatementRewriter
         }
         $rows = new RowMutationResolver($this->registry, $this->shadowStore);
         [$relations, $shadowed, $source] = $this->shadowed($statement);
+        $identity = Projection\IdentityColumns::of($this->registry->get($target->name->name));
         [$mutation, $select] = match (true) {
             $clause instanceof InsertClause => [
                 (new InsertMutationResolver($this->registry))->resolveInsert($statement, $clause, $sql),
-                $this->insert($statement, $clause, $relations, $source, $sql),
+                $this->insert($statement, $clause, $relations, $source, $sql, $identity),
             ],
             $clause instanceof UpdateClause => [
                 $rows->resolveUpdate($target, $sql),
@@ -164,9 +166,10 @@ final class StatementRewriter
             ],
             $clause instanceof MergeClause => [
                 $rows->resolveMerge($target, $sql),
-                $this->merge($clause, $relations, $source, $tokens, $sql),
+                $this->merge($clause, $relations, $source, $tokens, $sql, $identity),
             ],
         };
+        $identity->assertWritable($clause, $relations->columns($target->name->name) ?? [], $tokens, $sql);
         $ctes = ($this->shadowCtes($relations))->for($statement, $shadowed->declaredNames());
 
         return new RewritePlan(
@@ -217,12 +220,15 @@ final class StatementRewriter
     /**
      * Builds the SELECT of an INSERT, wrapped with the DO UPDATE side of an upsert.
      *
+     * @param Projection\IdentityColumns|null $identity The identity columns of the target, whose values `OVERRIDING USER VALUE` drops
      * @throws UnsupportedSqlException
      */
-    public function insert(Statement $statement, InsertClause $insert, ShadowRelations $relations, SourceText $source, string $sql): WriteSelect
+    public function insert(Statement $statement, InsertClause $insert, ShadowRelations $relations, SourceText $source, string $sql, ?Projection\IdentityColumns $identity = null): WriteSelect
     {
         $this->identities->beginProjection();
-        $select = (new Projection\InsertProjection($relations, $this->identities, new StatementTokens($statement)))->of($insert, $source, $sql);
+        $tokens = new StatementTokens($statement);
+        $overridden = $identity?->overridden(Projection\IdentityColumns::overriding($tokens, $insert->span)) ?? [];
+        $select = (new Projection\InsertProjection($relations, $this->identities, $tokens))->of($insert, $source, $sql, $overridden);
         $upsert = $insert->upsert;
         if ($upsert === null) {
             return $select;
@@ -299,13 +305,14 @@ final class StatementRewriter
     /**
      * Builds the SELECT that returns the rows a MERGE leaves in its target.
      *
+     * @param Projection\IdentityColumns|null $identity The identity columns of the target, whose values `OVERRIDING USER VALUE` drops
      * @throws UnsupportedSqlException When an action cannot be simulated.
      */
-    public function merge(MergeClause $merge, ShadowRelations $relations, SourceText $source, StatementTokens $tokens, string $sql): WriteSelect
+    public function merge(MergeClause $merge, ShadowRelations $relations, SourceText $source, StatementTokens $tokens, string $sql, ?Projection\IdentityColumns $identity = null): WriteSelect
     {
         $this->identities->beginProjection();
 
-        return (new Projection\MergeProjection($relations, $this->identities, $tokens))->of($merge, $source, $sql);
+        return (new Projection\MergeProjection($relations, $this->identities, $tokens, $identity ?? new Projection\IdentityColumns([])))->of($merge, $source, $sql);
     }
 
     /**

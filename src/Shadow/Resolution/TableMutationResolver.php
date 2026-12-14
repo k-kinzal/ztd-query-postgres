@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ZtdQuery\Platform\Postgres\Shadow\Resolution;
 
+use Closure;
 use SqlSemantics\Platform\PostgreSql\Statement;
 use SqlSemantics\Schema\SchemaEffect;
 use ZtdQuery\Exception\Database\DatabaseError;
@@ -67,15 +68,7 @@ final class TableMutationResolver
                 throw new UnknownSchemaException($sql, $like, 'table');
             }
 
-            $copiesChecks = $this->copiesConstraints($statement);
-
-            return new CreateTableLikeMutation(
-                $tableName,
-                $like,
-                $this->registry,
-                $effect->conditional,
-                static fn (TableDefinition $source): TableDefinition => $copiesChecks ? $source : $source->withCheckConstraints([]),
-            );
+            return new CreateTableLikeMutation($tableName, $like, $this->registry, $effect->conditional, $this->likeCopy($statement));
         }
         if ($declaration?->querySpan !== null) {
             return new CreateTableAsSelectMutation(
@@ -137,10 +130,48 @@ final class TableMutationResolver
     }
 
     /**
+     * Returns what CREATE TABLE ... LIKE copies of its source: the CHECK constraints only when it says so, and that an
+     * identity column is `GENERATED ALWAYS` only when it copies identity columns.
+     *
+     * @return Closure(TableDefinition): TableDefinition
+     */
+    public function likeCopy(Statement $statement): Closure
+    {
+        $copiesChecks = $this->copiesConstraints($statement);
+        $copiesIdentity = $this->copiesIdentity($statement);
+
+        return static function (TableDefinition $source) use ($copiesChecks, $copiesIdentity): TableDefinition {
+            $copy = $copiesChecks ? $source : $source->withCheckConstraints([]);
+
+            return $copiesIdentity ? $copy : $copy->withIdentityGenerations([]);
+        };
+    }
+
+    /**
      * Answers whether CREATE TABLE ... LIKE copies the CHECK constraints: only when the last option naming them, or
      * ALL, says INCLUDING.
      */
     public function copiesConstraints(Statement $statement): bool
+    {
+        return $this->copies($statement, 'CONSTRAINTS');
+    }
+
+    /**
+     * Answers whether CREATE TABLE ... LIKE copies identity columns as identity columns: only when the last option
+     * naming them, or ALL, says INCLUDING. Without it PostgreSQL copies the column, but not that it is numbered
+     * `GENERATED ALWAYS`, so a value written into it is not refused.
+     */
+    public function copiesIdentity(Statement $statement): bool
+    {
+        return $this->copies($statement, 'IDENTITY_P');
+    }
+
+    /**
+     * Answers whether the last option of CREATE TABLE ... LIKE naming what it copies, or ALL, says INCLUDING.
+     *
+     * @param string $option The token of the option, such as `CONSTRAINTS` or `IDENTITY_P`
+     */
+    public function copies(Statement $statement, string $option): bool
     {
         $like = (new StatementTokens($statement))->nodes('TableLikeClause')[0] ?? null;
         $copies = false;
@@ -148,7 +179,7 @@ final class TableMutationResolver
         foreach ($like === null ? [] : $like->tokens() as $token) {
             if ($token->name === 'INCLUDING' || $token->name === 'EXCLUDING') {
                 $direction = $token->name;
-            } elseif ($direction !== null && ($token->name === 'ALL' || $token->name === 'CONSTRAINTS')) {
+            } elseif ($direction !== null && ($token->name === 'ALL' || $token->name === $option)) {
                 $copies = $direction === 'INCLUDING';
             }
         }
@@ -176,6 +207,11 @@ final class TableMutationResolver
     }
 
     /**
+     * Resolves a `CREATE TABLE ... PARTITION OF`: the partition has the columns and keys of its parent.
+     *
+     * PostgreSQL 17 refuses a value written into a partition's `GENERATED ALWAYS` identity column as it does for its
+     * parent, PostgreSQL 16 does not, so the partition does not refuse it, and ZTD refuses nothing either server accepts.
+     *
      * @throws UnknownSchemaException
      * @throws UnsupportedSqlException
      */
@@ -192,7 +228,7 @@ final class TableMutationResolver
         if ($relation === null) {
             throw new UnsupportedSqlException($sql, 'Unsupported partition bound');
         }
-        $definition = $parentDefinition->withPartitionRelation($relation);
+        $definition = $parentDefinition->withPartitionRelation($relation)->withIdentityGenerations([]);
         $childKey = (new PartitionClauses())->key($statement);
         if ($childKey !== null) {
             $definition = $definition->withPartitionKey($childKey);
