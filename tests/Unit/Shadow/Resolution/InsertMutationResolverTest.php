@@ -5,17 +5,21 @@ declare(strict_types=1);
 namespace Tests\Unit\Shadow\Resolution;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\InsertClause;
 use Tests\Fake\AnalyzedSql;
 use Tests\Fake\Projections;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Shadow\Resolution\InsertMutationResolver;
+use ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlWritePolicy;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Shadow\Mutation\Row\InsertMutation;
 use ZtdQuery\Shadow\Mutation\UpsertMutation;
 
 #[CoversClass(InsertMutationResolver::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlNotNullRequirement::class)]
+#[UsesClass(PgSqlWritePolicy::class)]
 final class InsertMutationResolverTest extends TestCase
 {
     public function testResolveInsertResolvesInsertsAndUpserts(): void
@@ -77,7 +81,7 @@ final class InsertMutationResolverTest extends TestCase
         self::assertNotNull($definition);
 
         self::assertEquals(
-            new InsertMutation('users', $definition->primaryKeys, true, $definition, $sql, true, new CandidateKeySet(['PRIMARY' => ['id']])),
+            new InsertMutation('users', $definition->primaryKeys, true, $definition, $sql, true, new CandidateKeySet(['PRIMARY' => ['id']]), policy: PgSqlWritePolicy::of('users', $definition, $sql)),
             (new InsertMutationResolver(AnalyzedSql::users()))->resolveInsert($statement, $insert, $sql),
         );
     }

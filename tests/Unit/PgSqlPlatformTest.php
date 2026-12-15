@@ -64,6 +64,8 @@ use ZtdQuery\Rewrite\QueryKind;
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\NativeCastTarget::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\BinaryStream::class)]
 #[UsesClass(\ZtdQuery\Platform\Postgres\Sql\Value\LiteralText::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlWritePolicy::class)]
 final class PgSqlPlatformTest extends TestCase
 {
     public function testReflectSchemaRegistersReflectedPartitionMetadata(): void

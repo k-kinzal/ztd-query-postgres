@@ -884,6 +884,8 @@ The database only runs the SELECT a write is turned into, so ZTD checks the rows
 | `ON CONFLICT DO UPDATE` | A row that conflicts on nothing the target names is inserted and checked like an `INSERT`; the updated row must not repeat any key another row holds | `NotNullViolationException`, `DuplicateKeyException` |
 | `ON CONFLICT DO UPDATE` of a row the statement already inserted or updated | Refused as PostgreSQL refuses it (SQLSTATE 21000) | `RowAffectedTwiceException` |
 
+A NULL in a NOT NULL column is refused whether the statement writes it or leaves the column to a default it does not have; PostgreSQL writes no value in place of it. The affected row count of an INSERT counts each row it inserts and each row `ON CONFLICT DO UPDATE` updates once, whether the update changes the row or not; a row `DO NOTHING` skips, or `DO UPDATE ... WHERE` does not update, is not counted.
+
 A foreign key declared `INITIALLY DEFERRED` is checked when the transaction commits, and a `COMMIT` it refuses rolls the transaction back, as PostgreSQL does; `SET CONSTRAINTS` is not supported. Every other deferrable constraint is checked as if it were not deferrable.
 
 An `UPDATE` is checked row by row, in the order the rows are read back, as PostgreSQL checks a constraint that is not deferrable: each row is compared with the table as the rows before it left it, so `UPDATE t SET id = id + 1` is refused when a row takes a key that a later row still holds, while `UPDATE t SET id = id - 1` is accepted. The row being updated is found by the key it had, so it never collides with itself. A refused statement leaves every row as it was.

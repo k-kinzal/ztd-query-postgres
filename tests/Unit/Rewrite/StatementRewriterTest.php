@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Rewrite;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SqlSemantics\Clause\InsertClause;
 use SqlSemantics\Clause\MergeClause;
@@ -25,6 +26,8 @@ use ZtdQuery\Shadow\Mutation\Table\SynchronizeMutation;
 use ZtdQuery\Shadow\Mutation\Table\TruncateMutation;
 
 #[CoversClass(StatementRewriter::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlWritePolicy::class)]
 final class StatementRewriterTest extends TestCase
 {
     public function testRewriteStatementReadsTheShadowRows(): void

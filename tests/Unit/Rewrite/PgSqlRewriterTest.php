@@ -60,6 +60,8 @@ use ZtdQuery\Shadow\ShadowTableState;
 #[UsesClass(\ZtdQuery\Platform\Postgres\Rewrite\Error\PgSqlErrors::class)]
 #[UsesClass(\ZtdQuery\Exception\Database\DatabaseError::class)]
 #[UsesClass(\ZtdQuery\Exception\TableAlreadyExistsException::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlNotNullRequirement::class)]
+#[UsesClass(\ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlWritePolicy::class)]
 final class PgSqlRewriterTest extends \PHPUnit\Framework\TestCase
 {
     public function testSelectReturnsReadKind(): void

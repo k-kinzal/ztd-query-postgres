@@ -11,6 +11,7 @@ use SqlSemantics\Platform\PostgreSql\Statement;
 use ZtdQuery\Exception\UnsupportedSqlException;
 use ZtdQuery\Platform\Postgres\Rewrite\Partition\StorageTable;
 use ZtdQuery\Platform\Postgres\Shadow\Mutation\Upsert\UpsertExpressions;
+use ZtdQuery\Platform\Postgres\Shadow\Write\PgSqlWritePolicy;
 use ZtdQuery\Platform\Postgres\Sql\Conflict\PgSqlConflictTarget;
 use ZtdQuery\Schema\Key\CandidateKeySet;
 use ZtdQuery\Schema\TableDefinitionRegistry;
@@ -51,15 +52,7 @@ final class InsertMutationResolver
         $storage = (new StorageTable($this->registry))->storageTable($tableName);
         $upsert = $insert->upsert;
         if ($upsert === null) {
-            return new InsertMutation(
-                $storage,
-                $primaryKeys,
-                false,
-                tableDefinition: $definition,
-                sql: $sql,
-                validateConstraints: true,
-                candidateKeys: $definition?->candidateKeys(),
-            );
+            return new InsertMutation($storage, $primaryKeys, false, $definition, $sql, true, $definition?->candidateKeys(), policy: PgSqlWritePolicy::of($storage, $definition, $sql));
         }
         [$candidateKeys, $predicateSpan] = $this->conflictKeys($statement, $insert, $sql);
         $expressions = new UpsertExpressions($statement, [$tableName, $insert->target->alias ?? $tableName], $sql);
@@ -68,7 +61,7 @@ final class InsertMutationResolver
             $conflictPredicate = $expressions->at($predicateSpan) ?? throw new UnsupportedSqlException($sql, 'Unsupported UPSERT expression');
         }
         if ($upsert->action === UpsertAction::DoNothing || $upsert->assignments === []) {
-            return new InsertMutation($storage, $primaryKeys, true, $definition, $sql, true, $candidateKeys, $conflictPredicate);
+            return new InsertMutation($storage, $primaryKeys, true, $definition, $sql, true, $candidateKeys, $conflictPredicate, policy: PgSqlWritePolicy::of($storage, $definition, $sql));
         }
         $databaseEvaluated = $candidateKeys !== null && $candidateKeys->keys() !== [];
         [$columns, $values, $sqlValues] = $this->assignments($upsert, $expressions, $databaseEvaluated, $sql);
@@ -91,6 +84,7 @@ final class InsertMutationResolver
             tableDefinition: $definition,
             sql: $sql,
             touchesEachRowOnce: true,
+            policy: PgSqlWritePolicy::of($storage, $definition, $sql),
         );
     }
 
